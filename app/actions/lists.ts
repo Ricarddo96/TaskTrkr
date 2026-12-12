@@ -21,7 +21,7 @@ export async function createList(boardId: string, title: string) {
       throw new Error("No tienes permiso para crear listas en este tablero");
     }
     const lastOrderList = await prisma.list.findFirst({
-      where: { boardId: boardId },
+      where: { boardId: boardId, archived: false },
       orderBy: { order: "desc" },
       select: { order: true },
     });
@@ -142,7 +142,7 @@ export async function reorderList(
     return await prisma.$transaction(async (tx) => {
       // CAMBIO: acotar `newIndex` al rango real del board.
       // Motivo: evitar órdenes fuera de rango (race conditions / UI desfasada).
-      const totalLists = await tx.list.count({ where: { boardId } });
+      const totalLists = await tx.list.count({ where: { boardId, archived: false } });
       if (totalLists <= 0) return { success: true };
 
       const clampedNewIndex = Math.max(0, Math.min(newIndex, totalLists - 1));
@@ -156,6 +156,7 @@ export async function reorderList(
         await tx.list.updateMany({
           where: {
             boardId,
+            archived: false,
             order: { gt: oldOrder, lte: clampedNewIndex },
           },
           data: { order: { decrement: 1 } },
@@ -165,6 +166,7 @@ export async function reorderList(
         await tx.list.updateMany({
           where: {
             boardId,
+            archived: false,
             order: { gte: clampedNewIndex, lt: oldOrder },
           },
           data: { order: { increment: 1 } },
@@ -183,4 +185,68 @@ export async function reorderList(
     console.error(error);
     throw error;
   }
+}
+
+// ───────────────────────── Archivado ─────────────────────────
+
+async function findOwnedList(listId: string) {
+  if (!listId || listId.trim() === "") throw new Error("El listId es requerido");
+  const authUser = await getAuthenticatedUser();
+  const list = await prisma.list.findFirst({
+    where: { id: listId, board: { ownerId: authUser.userId } },
+  });
+  if (!list) throw new Error("Acceso denegado o lista no encontrada");
+  return list;
+}
+
+/**
+ * Archiva una lista (con sus tarjetas) sin borrarla.
+ * Conserva id, boardId y order para restaurarla en la misma posición.
+ */
+export async function archiveList(listId: string) {
+  const list = await findOwnedList(listId);
+  if (list.archived) return { success: true };
+
+  await prisma.$transaction([
+    prisma.list.updateMany({
+      where: { boardId: list.boardId, archived: false, order: { gt: list.order } },
+      data: { order: { decrement: 1 } },
+    }),
+    prisma.list.update({
+      where: { id: listId },
+      data: { archived: true, archivedAt: new Date() },
+    }),
+  ]);
+  return { success: true };
+}
+
+/** Restaura una lista archivada en su posición original (acotada a las listas activas). */
+export async function restoreList(listId: string) {
+  const list = await findOwnedList(listId);
+  if (!list.archived) return { success: true };
+
+  return prisma.$transaction(async (tx) => {
+    const activeCount = await tx.list.count({
+      where: { boardId: list.boardId, archived: false },
+    });
+    const position = Math.max(0, Math.min(list.order, activeCount));
+
+    await tx.list.updateMany({
+      where: { boardId: list.boardId, archived: false, order: { gte: position } },
+      data: { order: { increment: 1 } },
+    });
+    await tx.list.update({
+      where: { id: listId },
+      data: { archived: false, archivedAt: null, order: position },
+    });
+    return { success: true };
+  });
+}
+
+/** Borrado definitivo: solo sobre listas archivadas (sus tarjetas se borran en cascada). */
+export async function deleteArchivedList(listId: string) {
+  const list = await findOwnedList(listId);
+  if (!list.archived) throw new Error("Solo se pueden eliminar definitivamente listas archivadas");
+  await prisma.list.delete({ where: { id: listId } });
+  return { success: true };
 }

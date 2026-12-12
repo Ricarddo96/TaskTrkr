@@ -16,6 +16,11 @@ model User {
   email     String   @unique
   name      String?
   password  String
+  bio       String?
+  // Avatar guardado en BD (ya redimensionado en el cliente a 256x256)
+  avatar          Bytes?
+  avatarType      String?
+  avatarUpdatedAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -26,11 +31,14 @@ model Board {
   id        String   @id @default(uuid())
   title     String
   ownerId   String
+  order     Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   owner  User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   lists  List[]
+
+  @@index([ownerId, order])
 }
 
 model List {
@@ -38,11 +46,16 @@ model List {
   title     String
   boardId   String
   order     Int      @default(0)
+  // Archivado: la lista se oculta pero conserva id, boardId y order para poder restaurarla
+  archived   Boolean   @default(false)
+  archivedAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   board Board  @relation(fields: [boardId], references: [id], onDelete: Cascade)
   cards Card[]
+
+  @@index([boardId, archived])
 }
 
 model Card {
@@ -51,9 +64,15 @@ model Card {
   description String?
   listId      String
   order       Int      @default(0)
+  done        Boolean  @default(false)
+  // Archivado: la tarjeta se oculta pero conserva id, listId y order para poder restaurarla
+  archived    Boolean  @default(false)
+  archivedAt  DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   list List @relation(fields: [listId], references: [id], onDelete: Cascade)
+
+  @@index([listId, archived])
 }
 

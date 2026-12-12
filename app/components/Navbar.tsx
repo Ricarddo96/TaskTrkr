@@ -5,7 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useSidebarOptional } from "@/app/contexts/SidebarContext";
 
-export default function Navbar() {
+export default function Navbar({ search }: { search?: React.ReactNode } = {}) {
   const sidebar = useSidebarOptional();
 
   return (
@@ -27,6 +27,7 @@ export default function Navbar() {
             TaskTrkr
           </Link>
         </div>
+        {search && <div className="flex-1 min-w-0 flex justify-center px-3 md:px-6">{search}</div>}
         <div className="flex gap-4 items-center">
           <button
             onClick={logout}

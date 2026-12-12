@@ -3,7 +3,7 @@ import { verifyToken } from "@/lib/jwt";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 
-export async function GET(request: Request) {
+export async function GET() {
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get("token")?.value;
@@ -24,6 +24,7 @@ export async function GET(request: Request) {
       where: {
         ownerId: decoded.userId,
       },
+      orderBy: [{ order: "asc" }, { createdAt: "asc" }],
     });
     return NextResponse.json(boards, { status: 200 });
   } catch (error) {
@@ -64,11 +65,19 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+    // El nuevo board se coloca al final
+    const lastBoard = await prisma.board.findFirst({
+      where: { ownerId: decoded.userId },
+      orderBy: { order: "desc" },
+      select: { order: true },
+    });
+
     // Crear el board con el ID del usuario
     const newBoard = await prisma.board.create({
       data: {
         title: title,
         ownerId: decoded.userId,
+        order: lastBoard ? lastBoard.order + 1 : 0,
       },
     });
 

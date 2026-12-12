@@ -24,3 +24,247 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* ───────────── Auth-check overlay (login card) ───────────── */
+.auth-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  opacity: 1;
+  transition: opacity 350ms ease, backdrop-filter 350ms ease;
+}
+
+.auth-overlay[data-hidden="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.auth-spinner {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0deg 80deg, rgba(255, 255, 255, 0.15) 140deg, #fff 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.5));
+  animation: auth-spin 0.9s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite;
+}
+
+@keyframes auth-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-spinner { animation-duration: 2s; }
+  .auth-overlay { transition: none; }
+}
+
+/* ───────────── Card: checkbox "hecho" y botón archivar ───────────── */
+.card-check {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  max-width: 0;
+  overflow: hidden;
+  margin-right: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(75, 85, 99, 0.55);
+  background: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+  opacity: 0;
+  transition: max-width 150ms ease, margin-right 150ms ease, opacity 150ms ease, background-color 200ms ease, border-color 200ms ease, transform 150ms ease;
+}
+li:hover .card-check,
+.card-check[data-checked="true"] {
+  max-width: 18px;
+  opacity: 1;
+  margin-right: 8px;
+}
+.card-check:hover { border-color: rgba(55, 65, 81, 0.9); }
+.card-check:active { transform: scale(0.9); }
+.card-check:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+.card-check svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 16;
+  stroke-dashoffset: 16;
+  transition: stroke-dashoffset 250ms ease 50ms;
+}
+.card-check[data-checked="true"] {
+  background: #4b5563;
+  border-color: #4b5563;
+}
+.card-check[data-checked="true"] svg { stroke-dashoffset: 0; }
+
+.card-archive-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateX(8px);
+  transition: grid-template-rows 250ms ease, opacity 200ms ease, transform 250ms ease;
+}
+.card-archive-reveal > * { overflow: hidden; }
+.card-archive-reveal[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateX(0);
+}
+
+/* ───── Animaciones de entrada ───── */
+@keyframes card-enter {
+  from { opacity: 0; translate: 0 10px; scale: 0.96; }
+  to   { opacity: 1; translate: 0 0;    scale: 1; }
+}
+.card-enter { animation: card-enter 220ms ease-out both; }
+
+@keyframes list-enter {
+  from { opacity: 0; translate: 0 16px; scale: 0.97; }
+  to   { opacity: 1; translate: 0 0;    scale: 1; }
+}
+.list-enter { animation: list-enter 280ms ease-out both; }
+
+@keyframes board-enter {
+  from { opacity: 0; translate: 0 20px; scale: 0.97; }
+  to   { opacity: 1; translate: 0 0;    scale: 1; }
+}
+.board-enter { animation: board-enter 320ms ease-out both; }
+
+/* ───── Animación de salida al archivar ───── */
+@keyframes card-archive-exit {
+  /* Fase 1: se eleva y desvanece */
+  0%   { opacity: 1;   transform: scale(1)    translateY(0);     max-height: 160px; padding-top: 0.5rem; padding-bottom: 0.5rem; }
+  50%  { opacity: 0;   transform: scale(0.90) translateY(-14px); max-height: 160px; padding-top: 0.5rem; padding-bottom: 0.5rem; }
+  /* Fase 2: el espacio se cierra */
+  100% { opacity: 0;   transform: scale(0.90) translateY(-14px); max-height: 0;     padding-top: 0;      padding-bottom: 0; }
+}
+li[data-exiting="true"] {
+  animation: card-archive-exit 420ms ease-in forwards;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-enter, .list-enter, .board-enter { animation: none; }
+  .card-check, .card-check svg, .card-archive-reveal { transition: none; }
+}
+
+/* ───────────── Menús de acciones (tableros, listas, tarjetas): despliegue hacia la derecha ───────────── */
+.action-menu {
+  transform-origin: top left;
+  animation: action-menu-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.action-menu[data-closing="true"] {
+  animation: action-menu-out 160ms ease-in both;
+}
+/* El retardo escalonado de cada opción se aplica inline (animationDelay) */
+.action-menu__item {
+  animation: action-menu-item-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes action-menu-in {
+  from { opacity: 0; transform: translateX(-10px) scale(0.96); clip-path: inset(0 100% 0 0 round 12px); }
+  to { opacity: 1; transform: translateX(0) scale(1); clip-path: inset(0 0 0 0 round 12px); }
+}
+@keyframes action-menu-out {
+  from { opacity: 1; transform: translateX(0) scale(1); }
+  to { opacity: 0; transform: translateX(-6px) scale(0.97); }
+}
+@keyframes action-menu-item-in {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .action-menu, .action-menu[data-closing="true"], .action-menu__item { animation: none; }
+}
+
+/* ───────────── Panel de archivados (drawer lateral) ───────────── */
+.archived-panel { pointer-events: none; }
+.archived-panel[data-open="true"] { pointer-events: auto; }
+.archived-panel__backdrop {
+  opacity: 0;
+  transition: opacity 250ms ease;
+}
+.archived-panel[data-open="true"] .archived-panel__backdrop { opacity: 1; }
+.archived-panel__drawer {
+  transform: translateX(100%);
+  transition: transform 350ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.archived-panel[data-open="true"] .archived-panel__drawer { transform: translateX(0); }
+
+@media (prefers-reduced-motion: reduce) {
+  .archived-panel__backdrop, .archived-panel__drawer { transition: none; }
+}
+
+/* ───────────── Modal de perfil ───────────── */
+.profile-modal__backdrop { animation: profile-fade 200ms ease-out both; }
+.profile-modal__card { animation: profile-pop 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@keyframes profile-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes profile-pop {
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-modal__backdrop, .profile-modal__card { animation: none; }
+}
+
+/* ───────────── Drag & drop de tableros (/boards) ───────────── */
+.board-tile { -webkit-touch-callout: none; user-select: none; }
+.board-tile:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.9); outline-offset: 3px; }
+/* Hueco que deja el tablero mientras se arrastra */
+.board-tile[data-dragging="true"] {
+  opacity: 0.35;
+  outline: 2px dashed rgba(255, 255, 255, 0.7);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+/* Copia que sigue al cursor */
+.board-tile-overlay {
+  box-shadow: 0 30px 60px -15px rgba(0, 0, 0, 0.55);
+  animation: board-pick-up 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes board-pick-up {
+  from { transform: scale(1) rotate(0deg); }
+  to { transform: scale(1.03) rotate(1.5deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .board-tile-overlay { animation: none; transform: scale(1.02); }
+}
+
+/* ───────────── Buscador del navbar (tableros / listas / tarjetas) ───────────── */
+.nav-search-input::-webkit-search-cancel-button { display: none; }
+.nav-search-dropdown { animation: nav-search-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes nav-search-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+/* Destello sobre el elemento elegido en los resultados */
+.search-flash { animation: search-flash 1.6s ease-out; }
+@keyframes search-flash {
+  0%, 30% { box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.95), 0 8px 20px -6px rgba(0, 0, 0, 0.35); }
+  100% { box-shadow: 0 0 0 3px rgba(251, 191, 36, 0), 0 1px 2px 0 rgba(0, 0, 0, 0.05); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-search-dropdown { animation: none; }
+  .search-flash { animation: none; outline: 3px solid rgba(251, 191, 36, 0.95); }
+}

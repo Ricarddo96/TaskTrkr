@@ -6,6 +6,9 @@ import AddListButton from "@/app/components/lists/AddListButton";
 import Navbar from "@/app/components/Navbar";
 import { getBoardBackgrounds, pickBackground } from "@/lib/boardBackgrounds";
 import BoardWithDragDrop from "@/app/components/boards/BoardWithDragDrop";
+import ArchivedPanel from "@/app/components/boards/ArchivedPanel";
+import { BoardSearchProvider } from "@/app/components/boards/BoardSearchContext";
+import CardSearch from "@/app/components/boards/CardSearch";
 
 export default async function BoardDetailPage({
   params,
@@ -21,9 +24,11 @@ export default async function BoardDetailPage({
     where: { id },
     include: {
       lists: {
+        where: { archived: false },
         orderBy: { order: "asc" },
         include: {
           cards: {
+            where: { archived: false },
             orderBy: { order: "asc" },
           },
         },
@@ -34,12 +39,35 @@ export default async function BoardDetailPage({
     redirect("/boards");
   }
 
-  const backgrounds = await getBoardBackgrounds();
+  const [backgrounds, archivedCards, archivedLists] = await Promise.all([
+    getBoardBackgrounds(),
+    prisma.card.findMany({
+      where: { archived: true, list: { boardId: board.id } },
+      orderBy: { archivedAt: "desc" },
+      select: {
+        id: true,
+        title: true,
+        archivedAt: true,
+        list: { select: { title: true, archived: true } },
+      },
+    }),
+    prisma.list.findMany({
+      where: { boardId: board.id, archived: true },
+      orderBy: { archivedAt: "desc" },
+      select: {
+        id: true,
+        title: true,
+        archivedAt: true,
+        _count: { select: { cards: { where: { archived: false } } } },
+      },
+    }),
+  ]);
   const bg = pickBackground(board.id, backgrounds);
 
   const bgUrl = bg ? `/img/boards_bg/${bg}` : null;
 
   return (
+    <BoardSearchProvider initialLists={board.lists}>
     <div
       className="min-h-svh relative"
       style={
@@ -67,15 +95,19 @@ export default async function BoardDetailPage({
       )}
       <div className="fixed top-17 left-0 right-0 h-30 bg-linear-to-b from-gray-600/30  to-transparent pointer-events-none z-5"></div>
       <div className="fixed top-0 left-0 right-0 z-20 w-full">
-        <Navbar />
+        <Navbar search={<CardSearch />} />
       </div>
       <div className="container mx-auto px-6 py-23 relative z-10">
         <div className="flex flex-col gap-4 mb-6 md:flex-row md:items-center md:justify-between">
           <h1 className="text-2xl md:text-3xl font-semibold text-white">{board.title}</h1>
-          <AddListButton boardId={board.id} />
+          <div className="flex flex-wrap items-center gap-3">
+            <ArchivedPanel cards={archivedCards} lists={archivedLists} />
+            <AddListButton boardId={board.id} />
+          </div>
         </div>
         <BoardWithDragDrop board={board} />
       </div>
     </div>
+    </BoardSearchProvider>
   );
 }

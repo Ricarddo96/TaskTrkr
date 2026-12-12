@@ -13,6 +13,7 @@ interface DroppableListProps {
     id: string;
     title: string;
     description: string | null;
+    done: boolean;
   }>;
 }
 
@@ -42,6 +43,7 @@ export default function DroppableList({ listId, cards }: DroppableListProps) {
                   id={card.id}
                   title={card.title}
                   description={card.description}
+                  done={card.done}
                   listId={listId}
                 />
               ))}

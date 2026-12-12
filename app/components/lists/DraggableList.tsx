@@ -10,6 +10,7 @@ interface DraggableListProps {
     id: string;
     title: string;
     description: string | null;
+    done: boolean;
   }>;
 }
 
@@ -42,8 +43,9 @@ export default function DraggableList(list: DraggableListProps) {
   return (
     <div
       key={list.id}
-      className="w-full md:w-[300px] md:min-w-[300px] bg-white/80 backdrop-blur-lg rounded-lg shadow-lg flex flex-col"
+      className="list-enter w-full md:w-[300px] md:min-w-[300px] bg-white/80 backdrop-blur-lg rounded-lg shadow-lg flex flex-col"
       ref={setNodeRef}
+      data-list-id={list.id}
       style={style}
       {...attributes}
       data-dragging={isDragging ? "true" : "false"}
@@ -60,7 +62,7 @@ export default function DraggableList(list: DraggableListProps) {
             e.stopPropagation();
           }}
         >
-          <ListMenu listId={list.id} />
+          <ListMenu listId={list.id} listTitle={list.title} />
         </div>
       </div>
       <DroppableList

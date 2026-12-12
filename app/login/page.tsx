@@ -23,9 +23,6 @@ export default function LoginForm() {
     checkAuth();
   }, [router]);
 
-  if (checkingAuth) {
-    return <div>Cargando...</div>;
-  }
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setMessage("");
@@ -76,7 +73,21 @@ export default function LoginForm() {
       </div>
 
       {/* Contenido del formulario */}
-      <div className="relative z-10 max-w-md w-full mx-auto p-6 backdrop-blur-sm rounded-lg shadow-2xl">
+      <div
+        className="relative z-10 max-w-md w-full mx-auto p-6 backdrop-blur-sm rounded-lg shadow-2xl"
+        aria-busy={checkingAuth}
+      >
+        {/* Overlay mientras se comprueba la sesión */}
+        <div
+          className="auth-overlay"
+          data-hidden={!checkingAuth}
+          role="status"
+          aria-label="Comprobando sesión"
+          aria-hidden={!checkingAuth}
+        >
+          <span className="auth-spinner" />
+        </div>
+
         <h1 className="text-2xl font-bold mb-4 text-center text-white">Login</h1>
         <form onSubmit={handleLogin} className="flex flex-col gap-3">
           <input

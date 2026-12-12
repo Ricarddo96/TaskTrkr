@@ -1,13 +1,20 @@
 "use client";
 import { useSortable } from "@dnd-kit/sortable";
+import { useRouter } from "next/navigation";
 import CardMenu from "./CardMenu";
-import type { CSSProperties } from "react";
-import { memo } from "react";
+import type { CSSProperties, PointerEvent } from "react";
+import { memo, useState } from "react";
+import { archiveCard, setCardDone } from "@/app/actions/cards";
+import { useBoardActions } from "@/app/components/boards/BoardActionsContext";
+
+// Evita que pulsar los controles de la card inicie un drag (dnd-kit escucha onPointerDown)
+const stopDrag = (e: PointerEvent) => e.stopPropagation();
 
 interface DraggableCardProps {
   id: string;
   title: string;
   description?: string | null;
+  done: boolean;
   listId: string;
 }
 
@@ -15,8 +22,41 @@ function DraggableCard({
   id,
   title,
   description,
+  done,
   listId,
 }: DraggableCardProps) {
+  const router = useRouter();
+  const boardActions = useBoardActions();
+  const [archiving, setArchiving] = useState(false);
+  const [exiting, setExiting] = useState(false);
+
+  const handleToggleDone = async () => {
+    const next = !done;
+    boardActions?.setCardDone(id, next); // optimista
+    try {
+      await setCardDone(id, next);
+    } catch (error) {
+      console.error("Error al actualizar la tarjeta", error);
+      boardActions?.setCardDone(id, !next); // rollback
+    }
+  };
+
+  const handleArchive = async () => {
+    setArchiving(true);
+    try {
+      await archiveCard(id);
+      // Lanza la animación de salida y espera a que termine antes de quitar del DOM
+      setExiting(true);
+      setTimeout(() => {
+        boardActions?.removeCard(id);
+        router.refresh();
+      }, 420);
+    } catch (error) {
+      console.error("Error al archivar la tarjeta", error);
+      setArchiving(false);
+    }
+  };
+
   const {
     attributes,
     listeners,
@@ -47,24 +87,82 @@ function DraggableCard({
   return (
     <li
       ref={setNodeRef}
+      data-card-id={id}
       style={style}
       {...attributes}
       {...listeners}
-      className="bg-gray-100/60 px-3 py-2 rounded shadow-sm hover:shadow-md transition-shadow cursor-pointer active:cursor-grabbing min-w-0"
+      className="card-enter bg-gray-100/60 px-3 py-2 rounded shadow-sm hover:shadow-md transition-shadow cursor-pointer active:cursor-grabbing min-w-0"
+      data-exiting={exiting ? "true" : "false"}
     >
-      <div className="flex justify-between items-start mb-1 min-w-0">
-        <div className="flex-1 min-w-0 pr-2">
-          <div className="font-medium text-gray-800 truncate">{title}</div>
+      <div className="flex items-start min-w-0">
+        {/* Checkbox "hecho", alineado a la izquierda */}
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={done}
+          aria-label={done ? "Marcar como pendiente" : "Marcar como hecha"}
+          title={done ? "Marcar como pendiente" : "Marcar como hecha"}
+          onPointerDown={stopDrag}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleToggleDone();
+          }}
+          className="card-check mt-0.5 shrink-0"
+          data-checked={done}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M3.5 8.5l3 3 6-7" />
+          </svg>
+        </button>
+
+        <div className="flex-1 min-w-0">
+          <div
+            className={`font-medium truncate transition-colors duration-300 ${
+              done ? "text-gray-500 line-through decoration-gray-400" : "text-gray-800"
+            }`}
+          >
+            {title}
+          </div>
           {description && (
-            <div className="text-sm text-gray-600 mt-1 truncate">{description}</div>
+            <div
+              className={`text-sm mt-1 truncate transition-colors duration-300 ${
+                done ? "text-gray-400" : "text-gray-600"
+              }`}
+            >
+              {description}
+            </div>
           )}
         </div>
-        <div onClick={(e) => e.stopPropagation()}>
+
+        <div className="ml-2" onClick={(e) => e.stopPropagation()} onPointerDown={stopDrag}>
           <CardMenu
             cardId={id}
             currentTitle={title}
             currentDescription={description}
           />
+        </div>
+      </div>
+
+      {/* Botón archivar: aparece (deslizándose) solo cuando la card está hecha */}
+      <div className="card-archive-reveal" data-open={done} aria-hidden={!done}>
+        <div className="flex justify-end pt-2">
+          <button
+            type="button"
+            tabIndex={done ? 0 : -1}
+            onPointerDown={stopDrag}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleArchive();
+            }}
+            disabled={archiving}
+            className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-gray-600 bg-white/70 hover:bg-white hover:text-gray-900 shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="4" rx="1" />
+              <path d="M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8M10 12h4" />
+            </svg>
+            {archiving ? "Archivando..." : "Archivar"}
+          </button>
         </div>
       </div>
     </li>

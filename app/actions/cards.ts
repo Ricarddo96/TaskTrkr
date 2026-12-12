@@ -1,6 +1,7 @@
 "use server";
 import { getAuthenticatedUser } from "@/lib/authUser";
 import { prisma } from "@/lib/prisma";
+import { restoreList } from "./lists";
 
 export async function createCard(
   listId: string,
@@ -26,7 +27,7 @@ export async function createCard(
       throw new Error("No tienes permiso para crear tarjetas en este tablero");
     }
     const lastOrderCard = await prisma.card.findFirst({
-      where: { listId: listId },
+      where: { listId: listId, archived: false },
       orderBy: { order: "desc" },
       select: { order: true },
     });
@@ -166,25 +167,25 @@ export async function reorderCard(cardId: string, newListId: string, newIndex: n
       if (isMovingToDifferentList) {
         // A. Hueco en la lista origen: Restar 1 a las que estaban por debajo
         await tx.card.updateMany({
-          where: { listId: cardToMove.listId, order: { gt: cardToMove.order } },
+          where: { listId: cardToMove.listId, archived: false, order: { gt: cardToMove.order } },
           data: { order: { decrement: 1 } },
         });
 
         // B. Espacio en lista destino: Sumar 1 a las que están por debajo del nuevo índice
         await tx.card.updateMany({
-          where: { listId: newListId, order: { gte: newIndex } },
+          where: { listId: newListId, archived: false, order: { gte: newIndex } },
           data: { order: { increment: 1 } },
         });
       } else {
         // C. Mover dentro de la misma lista (Lógica de desplazamiento)
         if (cardToMove.order < newIndex) {
           await tx.card.updateMany({
-            where: { listId: newListId, order: { gt: cardToMove.order, lte: newIndex } },
+            where: { listId: newListId, archived: false, order: { gt: cardToMove.order, lte: newIndex } },
             data: { order: { decrement: 1 } },
           });
         } else if (cardToMove.order > newIndex) {
           await tx.card.updateMany({
-            where: { listId: newListId, order: { gte: newIndex, lt: cardToMove.order } },
+            where: { listId: newListId, archived: false, order: { gte: newIndex, lt: cardToMove.order } },
             data: { order: { increment: 1 } },
           });
         }
@@ -201,4 +202,83 @@ export async function reorderCard(cardId: string, newListId: string, newIndex: n
     console.error(error);
     throw error;
   }
+}
+// ───────────────────────── Done / Archivado ─────────────────────────
+
+// Busca una card del usuario autenticado (lanza si no existe o no es suya)
+async function findOwnedCard(cardId: string) {
+  if (!cardId || cardId.trim() === "") throw new Error("El cardId es requerido");
+  const authUser = await getAuthenticatedUser();
+  const card = await prisma.card.findFirst({
+    where: { id: cardId, list: { board: { ownerId: authUser.userId } } },
+  });
+  if (!card) throw new Error("Acceso denegado o tarjeta no encontrada");
+  return card;
+}
+
+export async function setCardDone(cardId: string, done: boolean) {
+  await findOwnedCard(cardId);
+  await prisma.card.update({ where: { id: cardId }, data: { done } });
+  return { success: true };
+}
+
+/**
+ * Archiva una tarjeta sin borrarla.
+ * Conserva id, listId y order (su posición) para poder restaurarla en el mismo sitio.
+ * Las tarjetas activas que estaban debajo suben 1 para que el orden activo siga siendo continuo.
+ */
+export async function archiveCard(cardId: string) {
+  const card = await findOwnedCard(cardId);
+  if (card.archived) return { success: true };
+
+  await prisma.$transaction([
+    prisma.card.updateMany({
+      where: { listId: card.listId, archived: false, order: { gt: card.order } },
+      data: { order: { decrement: 1 } },
+    }),
+    prisma.card.update({
+      where: { id: cardId },
+      data: { archived: true, archivedAt: new Date() },
+    }),
+  ]);
+  return { success: true };
+}
+
+/**
+ * Restaura una tarjeta archivada en su lista original y en su posición original
+ * (acotada al número de tarjetas activas). Si su lista también está archivada, la restaura también.
+ */
+export async function restoreCard(cardId: string) {
+  const card = await findOwnedCard(cardId);
+  if (!card.archived) return { success: true };
+
+  const list = await prisma.list.findUnique({ where: { id: card.listId } });
+  if (list?.archived) {
+    await restoreList(list.id);
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const activeCount = await tx.card.count({
+      where: { listId: card.listId, archived: false },
+    });
+    const position = Math.max(0, Math.min(card.order, activeCount));
+
+    await tx.card.updateMany({
+      where: { listId: card.listId, archived: false, order: { gte: position } },
+      data: { order: { increment: 1 } },
+    });
+    await tx.card.update({
+      where: { id: cardId },
+      data: { archived: false, archivedAt: null, order: position },
+    });
+    return { success: true };
+  });
+}
+
+/** Borrado definitivo: solo se permite sobre tarjetas archivadas. */
+export async function deleteArchivedCard(cardId: string) {
+  const card = await findOwnedCard(cardId);
+  if (!card.archived) throw new Error("Solo se pueden eliminar definitivamente tarjetas archivadas");
+  await prisma.card.delete({ where: { id: cardId } });
+  return { success: true };
 }

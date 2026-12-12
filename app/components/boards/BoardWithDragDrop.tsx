@@ -15,7 +15,9 @@ import { useRouter } from "next/navigation";
 import { reorderCard } from "@/app/actions/cards";
 import { reorderList } from "@/app/actions/lists";
 import DroppableBoard from "./DroppableBoard";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useId } from "react";
+import { BoardActions, BoardActionsContext } from "./BoardActionsContext";
+import { useBoardSearch } from "./BoardSearchContext";
 
 export interface BoardWithDragDropProps {
   board: {
@@ -28,6 +30,7 @@ export interface BoardWithDragDropProps {
         id: string;
         title: string;
         description: string | null;
+        done: boolean;
       }>;
     }>;
   };
@@ -66,6 +69,9 @@ const customCollisionDetection = (
 };
 
 export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
+  // id estable entre servidor y cliente para los atributos aria de dnd-kit
+  // (sin él usa un contador global y se produce un hydration mismatch)
+  const dndId = useId();
   const router = useRouter();
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -84,6 +90,41 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
   useEffect(() => {
     setBoardData(board);
   }, [board]);
+
+  // Publica el estado vivo del tablero para el buscador del Navbar
+  const boardSearch = useBoardSearch();
+  const publishLists = boardSearch?.setLists;
+  useEffect(() => {
+    publishLists?.(boardData.lists);
+  }, [boardData.lists, publishLists]);
+
+  // Actualizaciones optimistas usadas por tarjetas / listas vía contexto
+  const boardActions = useMemo<BoardActions>(
+    () => ({
+      setCardDone: (cardId, done) =>
+        setBoardData((prev) => ({
+          ...prev,
+          lists: prev.lists.map((list) => ({
+            ...list,
+            cards: list.cards.map((c) => (c.id === cardId ? { ...c, done } : c)),
+          })),
+        })),
+      removeCard: (cardId) =>
+        setBoardData((prev) => ({
+          ...prev,
+          lists: prev.lists.map((list) => ({
+            ...list,
+            cards: list.cards.filter((c) => c.id !== cardId),
+          })),
+        })),
+      removeList: (listId) =>
+        setBoardData((prev) => ({
+          ...prev,
+          lists: prev.lists.filter((l) => l.id !== listId),
+        })),
+    }),
+    []
+  );
 
   const handleCardDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -125,20 +166,16 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
     const sourceList = boardData.lists.find((list) => list.id === sourceListId);
     if (!sourceList) return;
 
-    const cardsInTarget = targetList.cards.filter((c) => c.id !== cardId);
-    const overCardIndex = cardsInTarget.findIndex((c) => c.id === overId);
+    // Índices en la lista ORIGINAL (sin quitar la card arrastrada).
+    // La card toma exactamente la posición de la card sobre la que se suelta
+    // (misma semántica que arrayMove y que reorderCard en el servidor).
+    const oldIndex = sourceList.cards.findIndex((c) => c.id === cardId);
+    const overCardIndex = sourceList.cards.findIndex((c) => c.id === overId);
 
-    let newIndex: number;
+    const newIndex =
+      overCardIndex !== -1 ? overCardIndex : sourceList.cards.length - 1;
 
-    if (overId === targetListId) {
-      newIndex = cardsInTarget.length;
-    } else if (overCardIndex !== -1) {
-      const isMovingDownSameList =
-        sourceList.cards.findIndex((c) => c.id === cardId) < overCardIndex;
-      newIndex = isMovingDownSameList ? overCardIndex + 1 : overCardIndex;
-    } else {
-      newIndex = cardsInTarget.length;
-    }
+    if (oldIndex === -1 || oldIndex === newIndex) return;
 
     // Guardar snapshot para rollback
     const opId = ++lastCardMoveOpIdRef.current;
@@ -320,7 +357,9 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
     : null;
 
   return (
+    <BoardActionsContext.Provider value={boardActions}>
     <DndContext
+      id={dndId}
       sensors={sensors}
       collisionDetection={customCollisionDetection}
       onDragStart={handleDragStart}
@@ -375,5 +414,6 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
         )}
       </DragOverlay>
     </DndContext>
+    </BoardActionsContext.Provider>
   );
 }

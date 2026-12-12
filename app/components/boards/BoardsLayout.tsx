@@ -2,21 +2,26 @@
 import { SidebarProvider, useSidebar } from "@/app/contexts/SidebarContext";
 import Sidebar from "../Sidebar";
 import Navbar from "../Navbar";
+import type { UserProfile } from "@/lib/profile";
 
 export function BoardsLayoutClient({
   children,
+  profile,
+  search,
 }: {
   children: React.ReactNode;
+  profile: UserProfile;
+  search?: React.ReactNode;
 }) {
   const { isCollapsed } = useSidebar();
 
   return (
     <div className="relative min-h-screen flex">
       <div className="fixed top-0 left-0 right-0 z-20 w-full">
-        <Navbar />
+        <Navbar search={search} />
       </div>
 
-      <Sidebar />
+      <Sidebar profile={profile} />
 
       <main
         className={`flex-1 pt-16 pb-10 px-8 min-h-screen transition-all duration-300 ease-in-out ml-0 ${
@@ -31,12 +36,18 @@ export function BoardsLayoutClient({
 
 export default function BoardsLayout({
   children,
+  profile,
+  search,
 }: {
   children: React.ReactNode;
+  profile: UserProfile;
+  search?: React.ReactNode;
 }) {
   return (
     <SidebarProvider>
-      <BoardsLayoutClient>{children}</BoardsLayoutClient>
+      <BoardsLayoutClient profile={profile} search={search}>
+        {children}
+      </BoardsLayoutClient>
     </SidebarProvider>
   );
 }
