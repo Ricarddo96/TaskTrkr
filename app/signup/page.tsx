@@ -51,9 +51,9 @@ export default function SignupForm() {
         return;
       }
 
-      setMessage("Usuario registrado con éxito ✅");
       setEmail("");
       setPassword("");
+      router.push("/boards");
     } catch (error) {
       setMessage("Error de conexión");
       console.error(error);
