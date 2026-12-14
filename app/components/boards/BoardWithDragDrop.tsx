@@ -11,13 +11,18 @@ import {
   useSensors,
   DragOverEvent,
 } from "@dnd-kit/core";
-import { useRouter } from "next/navigation";
 import { reorderCard } from "@/app/actions/cards";
 import { reorderList } from "@/app/actions/lists";
 import DroppableBoard from "./DroppableBoard";
 import { useEffect, useMemo, useRef, useState, useId } from "react";
 import { BoardActions, BoardActionsContext } from "./BoardActionsContext";
 import { useBoardSearch } from "./BoardSearchContext";
+import type { ActionResult } from "@/lib/actionResult";
+
+/** Lanza si la acción falló, para que el .catch() haga el rollback optimista. */
+const throwIfFailed = (result: ActionResult) => {
+  if (!result.ok) throw new Error(result.error);
+};
 
 export interface BoardWithDragDropProps {
   board: {
@@ -72,7 +77,6 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
   // id estable entre servidor y cliente para los atributos aria de dnd-kit
   // (sin él usa un contador global y se produce un hydration mismatch)
   const dndId = useId();
-  const router = useRouter();
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: 2 },
@@ -153,7 +157,7 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
       const snapshot = boardData;
 
       // Solo persistir al servidor (el estado ya fue actualizado por handleDragOver)
-      reorderCard(cardId, targetListId, finalIndex).catch((error) => {
+      reorderCard(cardId, targetListId, finalIndex).then(throwIfFailed).catch((error) => {
         console.error("Error al mover la tarjeta:", error);
         if (lastCardMoveOpIdRef.current === opId) {
           setBoardData(snapshot);
@@ -204,7 +208,7 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
     });
 
     // Persistir en servidor
-    reorderCard(cardId, targetListId, newIndex).catch((error) => {
+    reorderCard(cardId, targetListId, newIndex).then(throwIfFailed).catch((error) => {
       console.error("Error al mover la tarjeta:", error);
       if (lastCardMoveOpIdRef.current === opId) {
         setBoardData(snapshot);
@@ -241,8 +245,8 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
     setBoardData({ ...boardData, lists: newLists });
 
     // Persistir en servidor
-    reorderList(boardData.id, activeListId, overListIndex, activeListIndex)
-      .then(() => router.refresh())
+    reorderList(activeListId, overListIndex)
+      .then(throwIfFailed)
       .catch((error) => {
         console.error("Error al mover la lista:", error);
         setBoardData(previousBoardData);

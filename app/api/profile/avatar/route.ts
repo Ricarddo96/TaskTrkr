@@ -1,20 +1,18 @@
 import { prisma } from "@/lib/prisma";
-import { getAuthenticatedUser } from "@/lib/authUser";
+import { getSession } from "@/lib/authUser";
 
 /**
  * GET /api/profile/avatar → imagen del avatar del usuario autenticado.
  * La URL lleva ?v=<timestamp>, así que se puede cachear de forma agresiva (privada).
  */
 export async function GET() {
-  let userId: string;
-  try {
-    userId = (await getAuthenticatedUser()).userId;
-  } catch {
+  const session = await getSession();
+  if (!session) {
     return new Response(null, { status: 401 });
   }
 
   const user = await prisma.user.findUnique({
-    where: { id: userId },
+    where: { id: session.userId },
     select: { avatar: true, avatarType: true },
   });
 

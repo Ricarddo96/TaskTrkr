@@ -34,7 +34,8 @@ function DraggableCard({
     const next = !done;
     boardActions?.setCardDone(id, next); // optimista
     try {
-      await setCardDone(id, next);
+      const result = await setCardDone(id, next);
+      if (!result.ok) throw new Error(result.error);
     } catch (error) {
       console.error("Error al actualizar la tarjeta", error);
       boardActions?.setCardDone(id, !next); // rollback
@@ -44,7 +45,8 @@ function DraggableCard({
   const handleArchive = async () => {
     setArchiving(true);
     try {
-      await archiveCard(id);
+      const result = await archiveCard(id);
+      if (!result.ok) throw new Error(result.error);
       // Lanza la animación de salida y espera a que termine antes de quitar del DOM
       setExiting(true);
       setTimeout(() => {

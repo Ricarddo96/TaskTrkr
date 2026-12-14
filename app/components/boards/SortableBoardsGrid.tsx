@@ -23,6 +23,7 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useRef, useState, type CSSProperties, type SyntheticEvent, useId } from "react";
+import { reorderBoards } from "@/app/actions/boards";
 import BoardMenu from "./BoardMenu";
 
 export interface BoardTileData {
@@ -196,15 +197,8 @@ export default function SortableBoardsGrid({ boards }: { boards: BoardTileData[]
 
     const opId = ++lastOpRef.current;
     try {
-      const res = await fetch("/api/boards/reorder", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderedIds: next.map((b) => b.id) }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        throw new Error(data?.error || "Error al guardar el orden");
-      }
+      const result = await reorderBoards(next.map((b) => b.id));
+      if (!result.ok) throw new Error(result.error);
     } catch (err) {
       console.error("Error al reordenar tableros:", err);
       // Solo hacemos rollback si no ha habido otro movimiento después

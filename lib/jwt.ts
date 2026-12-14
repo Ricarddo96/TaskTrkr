@@ -1,37 +1,33 @@
-import jwt, { SignOptions } from "jsonwebtoken";
+import jwt from "jsonwebtoken";
+
+/** Duración de la sesión en segundos (7 días). La comparten el token y su cookie. */
+export const SESSION_MAX_AGE = 60 * 60 * 24 * 7;
 
 interface TokenPayload {
-    userId: string;
-    email: string;
-    iat?: number; // Issued at (añadido automáticamente por JWT)
-    exp?: number; // Expiration (añadido automáticamente por JWT)
-  }
-
-export function generateToken(userId: string, email: string): string {
-  const payload = {
-    userId: userId,
-    email: email,
-  };
-  const secret = process.env.JWT_SECRET;
-  if (!secret) {
-    throw new Error("JWT_SECRET no esta definido en las variables de entorno");
-  }
-  const options: SignOptions = {
-    expiresIn: "7d",
-  };
-  return jwt.sign(payload, secret, options);
+  userId: string;
+  email: string;
+  iat?: number; // Issued at (añadido automáticamente por JWT)
+  exp?: number; // Expiration (añadido automáticamente por JWT)
 }
 
-export function verifyToken(token: string): TokenPayload | null {
+function getSecret(): string {
   const secret = process.env.JWT_SECRET;
   if (!secret) {
     throw new Error("JWT_SECRET no está definido en las variables de entorno");
   }
+  return secret;
+}
+
+export function generateToken(userId: string, email: string): string {
+  return jwt.sign({ userId, email }, getSecret(), { expiresIn: SESSION_MAX_AGE });
+}
+
+/** Devuelve los datos del token, o null si no es válido o ha caducado. */
+export function verifyToken(token: string): TokenPayload | null {
+  const secret = getSecret(); // fuera del try: si falta, debe fallar y no parecer un token inválido
   try {
-    const decoded = jwt.verify(token, secret) as TokenPayload;
-    return decoded;
-  } catch (error)
-  {
+    return jwt.verify(token, secret) as TokenPayload;
+  } catch (error) {
     console.error("error al decodificar el token", error);
     return null;
   }

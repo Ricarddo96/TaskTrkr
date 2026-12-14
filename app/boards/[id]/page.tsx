@@ -1,7 +1,7 @@
-import { redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import Image from "next/image";
 import { prisma } from "@/lib/prisma";
-import { getAuthenticatedUser } from "@/lib/authUser";
+import { requirePageSession } from "@/lib/authUser";
 import AddListButton from "@/app/components/lists/AddListButton";
 import Navbar from "@/app/components/Navbar";
 import { getBoardBackgrounds, pickBackground } from "@/lib/boardBackgrounds";
@@ -16,10 +16,7 @@ export default async function BoardDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const authUser = await getAuthenticatedUser();
-  if (!authUser) {
-    redirect("/login");
-  }
+  const { userId } = await requirePageSession();
   const board = await prisma.board.findUnique({
     where: { id },
     include: {
@@ -35,8 +32,9 @@ export default async function BoardDetailPage({
       },
     },
   });
-  if (!board || board.ownerId !== authUser.userId) {
-    redirect("/boards");
+  if (!board || board.ownerId !== userId) {
+    // Mismo resultado si no existe o es de otro usuario: no revela qué ids existen
+    notFound();
   }
 
   const [backgrounds, archivedCards, archivedLists] = await Promise.all([

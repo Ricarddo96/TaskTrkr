@@ -1,6 +1,5 @@
 "use client";
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { createList, updateList } from "@/app/actions/lists";
 
@@ -17,7 +16,6 @@ export function ListFormUpdate({
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState("");
   const [mounted, setMounted] = useState(false);
-  const router = useRouter();
 
   useEffect(() => {
     setMounted(true);
@@ -33,9 +31,12 @@ export function ListFormUpdate({
         setUpdating(false);
         return;
       }
-      await updateList(listId, title.trim());
+      const result = await updateList(listId, title);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
       setTitle("");
-      router.refresh();
       if (onUpdateSuccessAction) {
         onUpdateSuccessAction();
       }
@@ -120,7 +121,6 @@ export default function ListForm({
   const [title, setTitle] = useState("");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
-  const router = useRouter();
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -132,12 +132,15 @@ export default function ListForm({
         setCreating(false);
         return;
       }
-      await createList(boardId, title.trim());
+      const result = await createList(boardId, title);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
       setTitle("");
       if (closeFormAction) {
         closeFormAction();
       }
-      router.refresh();
     } catch (error) {
       console.error("Error", error);
       setError("Error al crear la lista");

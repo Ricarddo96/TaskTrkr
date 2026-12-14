@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
+import { createBoard, updateBoard } from "@/app/actions/boards";
 
 export function BoardFormUpdate({
   boardId,
@@ -17,7 +17,6 @@ export function BoardFormUpdate({
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState("");
   const [mounted, setMounted] = useState(false);
-  const router = useRouter();
 
   useEffect(() => {
     setMounted(true);
@@ -33,16 +32,12 @@ export function BoardFormUpdate({
         setUpdating(false);
         return;
       }
-      const response = await fetch(`/api/boards/${boardId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: title.trim() }),
-      });
-      if (!response.ok) {
-        throw new Error("Error al actualizar el tablero");
+      const result = await updateBoard(boardId, title);
+      if (!result.ok) {
+        setError(result.error);
+        return;
       }
       setTitle("");
-      router.refresh();
       if (onUpdateSuccessAction) {
         onUpdateSuccessAction();
       }
@@ -123,7 +118,6 @@ export default function BoardForm({
   closeFormAction: () => void;
 }) {
   const [title, setTitle] = useState("");
-  const router = useRouter();
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -134,17 +128,12 @@ export default function BoardForm({
     }
 
     try {
-      const response = await fetch("/api/boards", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: title.trim() }),
-      });
-      if (response.ok) {
+      const result = await createBoard(title);
+      if (result.ok) {
         setTitle("");
         closeFormAction();
-        router.refresh();
       } else {
-        alert("Error al crear el tablero");
+        alert(result.error);
       }
     } catch (error) {
       console.error("Error", error);

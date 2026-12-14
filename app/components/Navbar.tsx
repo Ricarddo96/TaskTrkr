@@ -1,9 +1,20 @@
 "use client";
 
-import { logout } from "@/lib/auth";
+import { logout } from "@/app/actions/auth";
 import Link from "next/link";
 import Image from "next/image";
 import { useSidebarOptional } from "@/app/contexts/SidebarContext";
+
+async function handleLogout() {
+  try {
+    const result = await logout();
+    if (!result.ok) throw new Error(result.error);
+    // Recarga completa: descarta también el estado y la caché del cliente
+    window.location.href = "/login";
+  } catch (error) {
+    console.error("Error al hacer el logout", error);
+  }
+}
 
 export default function Navbar({ search }: { search?: React.ReactNode } = {}) {
   const sidebar = useSidebarOptional();
@@ -30,7 +41,7 @@ export default function Navbar({ search }: { search?: React.ReactNode } = {}) {
         {search && <div className="flex-1 min-w-0 flex justify-center px-3 md:px-6">{search}</div>}
         <div className="flex gap-4 items-center">
           <button
-            onClick={logout}
+            onClick={handleLogout}
             className="p-2 rounded transition-transform duration-150 ease-in-out active:scale-95 cursor-pointer"
             aria-label="Cerrar sesión"
           >

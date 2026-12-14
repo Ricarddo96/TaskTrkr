@@ -25,27 +25,7 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
-/* ───────────── Auth-check overlay (login card) ───────────── */
-.auth-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: inherit;
-  background: rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
-  opacity: 1;
-  transition: opacity 350ms ease, backdrop-filter 350ms ease;
-}
-
-.auth-overlay[data-hidden="true"] {
-  opacity: 0;
-  pointer-events: none;
-}
-
+/* ───────────── Spinner (modal de perfil) ───────────── */
 .auth-spinner {
   width: 40px;
   height: 40px;
@@ -63,7 +43,6 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .auth-spinner { animation-duration: 2s; }
-  .auth-overlay { transition: none; }
 }
 
 /* ───────────── Card: checkbox "hecho" y botón archivar ───────────── */

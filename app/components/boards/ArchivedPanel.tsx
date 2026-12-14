@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
 import { restoreCard, deleteArchivedCard } from "@/app/actions/cards";
 import { restoreList, deleteArchivedList } from "@/app/actions/lists";
+import type { ActionResult } from "@/lib/actionResult";
 
 export interface ArchivedCardItem {
   id: string;
@@ -178,21 +178,23 @@ function ArchivedRow({
   title: string;
   meta: string;
   archivedAt: Date | null;
-  onRestore: () => Promise<unknown>;
-  onDelete: () => Promise<unknown>;
+  onRestore: () => Promise<ActionResult>;
+  onDelete: () => Promise<ActionResult>;
   restoreHint?: string;
 }) {
-  const router = useRouter();
   const [busy, setBusy] = useState<null | "restore" | "delete">(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState("");
 
-  const run = async (kind: "restore" | "delete", action: () => Promise<unknown>) => {
+  const run = async (kind: "restore" | "delete", action: () => Promise<ActionResult>) => {
     setBusy(kind);
     setError("");
     try {
-      await action();
-      router.refresh();
+      const result = await action();
+      if (!result.ok) {
+        setError(result.error);
+        setBusy(null);
+      }
     } catch (err) {
       console.error(err);
       setError(kind === "restore" ? "Error al restaurar" : "Error al eliminar");

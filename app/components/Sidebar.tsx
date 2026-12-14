@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { useSidebar } from "../contexts/SidebarContext";
 import Avatar from "./profile/Avatar";
 import ProfileModal from "./profile/ProfileModal";
@@ -8,9 +7,8 @@ import type { UserProfile } from "@/lib/profile";
 
 export default function Sidebar({ profile }: { profile: UserProfile }) {
   const { isCollapsed, toggleSidebar } = useSidebar();
-  const router = useRouter();
   const [editing, setEditing] = useState(false);
-  // Último perfil guardado: se muestra al instante mientras router.refresh() trae los datos del servidor
+  // Último perfil guardado: se muestra al instante mientras llegan los datos revalidados del servidor
   const [saved, setSaved] = useState<UserProfile | null>(null);
   const current = saved ?? profile;
   const displayName = current.name || current.email.split("@")[0];
@@ -93,7 +91,6 @@ export default function Sidebar({ profile }: { profile: UserProfile }) {
           onSaved={(updated) => {
             setSaved(updated);
             setEditing(false);
-            router.refresh();
           }}
         />
       )}

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { updateProfile } from "@/app/actions/profile";
 import Avatar from "./Avatar";
 import type { UserProfile } from "@/lib/profile";
 
@@ -145,14 +146,13 @@ export default function ProfileModal({
     }
 
     try {
-      const res = await fetch("/api/profile", { method: "PATCH", body: form });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        setError(data?.message || "Error al guardar el perfil");
+      const result = await updateProfile(form);
+      if (!result.ok) {
+        setError(result.error);
         setSaving(false);
         return;
       }
-      onSaved(data as UserProfile);
+      onSaved(result.data);
     } catch (err) {
       console.error(err);
       setError("Error de conexión");

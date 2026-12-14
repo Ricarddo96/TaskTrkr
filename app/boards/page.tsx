@@ -1,6 +1,5 @@
-import { cookies } from "next/headers";
-import { verifyToken } from "@/lib/jwt";
 import { redirect } from "next/navigation";
+import { requirePageSession } from "@/lib/authUser";
 import { prisma } from "@/lib/prisma";
 import BoardsLayout from "../components/boards/BoardsLayout";
 import { getBoardBackgrounds, pickBackground } from "@/lib/boardBackgrounds";
@@ -10,20 +9,10 @@ import BoardsSearch from "../components/boards/BoardsSearch";
 import { getUserProfile } from "@/lib/profile";
 
 export default async function BoardsPage() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("token")?.value;
-
-  if (!token) {
-    redirect("/login");
-  }
-
-  const decoded = verifyToken(token);
-  if (!decoded) {
-    redirect("/login");
-  }
+  const { userId } = await requirePageSession();
 
   const boardsPromise = prisma.board.findMany({
-    where: { ownerId: decoded.userId },
+    where: { ownerId: userId },
     orderBy: [{ order: "asc" }, { createdAt: "asc" }],
   });
 
@@ -32,7 +21,7 @@ export default async function BoardsPage() {
   const [boards, backgrounds, profile] = await Promise.all([
     boardsPromise,
     getBoardBackgrounds(),
-    getUserProfile(decoded.userId),
+    getUserProfile(userId),
   ]);
 
   // El token es válido pero el usuario ya no existe

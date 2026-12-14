@@ -1,12 +1,10 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { deleteCard } from "../../actions/cards";
 
 export default function DeleteCardButton({ cardId }: { cardId: string }) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
-  const router = useRouter();
 
   const handleDelete = async () => {
     if (!confirm("¿Estás seguro de que quieres borrar esta tarjeta?")) {
@@ -15,10 +13,15 @@ export default function DeleteCardButton({ cardId }: { cardId: string }) {
     setDeleting(true);
     setError("");
     try {
-        await deleteCard(cardId);
-        router.refresh();
+      const result = await deleteCard(cardId);
+      if (!result.ok) {
+        setError(result.error);
+        setDeleting(false);
+      }
     } catch (error) {
-        console.error("Error al borrar la tarjeta", error)
+      console.error("Error al borrar la tarjeta", error);
+      setError("Error al borrar la tarjeta");
+      setDeleting(false);
     }
   };
 

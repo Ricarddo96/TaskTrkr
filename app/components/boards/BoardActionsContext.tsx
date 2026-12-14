@@ -3,7 +3,7 @@ import { createContext, useContext } from "react";
 
 /**
  * Acciones optimistas sobre el estado local del tablero (BoardWithDragDrop).
- * Permite que tarjetas y listas actualicen la UI al instante sin esperar a router.refresh().
+ * Permite que tarjetas y listas actualicen la UI al instante sin esperar a los datos del servidor.
  */
 export interface BoardActions {
   setCardDone: (cardId: string, done: boolean) => void;

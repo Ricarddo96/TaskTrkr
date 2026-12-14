@@ -1,12 +1,10 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { deleteList } from "../../actions/lists";
 
 export default function DeleteListButton({ listId }: { listId: string }) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
-  const router = useRouter();
 
   const handleDelete = async () => {
     if (!confirm("¿Estás seguro de que quieres borrar esta lista?")) {
@@ -16,8 +14,11 @@ export default function DeleteListButton({ listId }: { listId: string }) {
     setDeleting(true);
     setError("");
     try {
-      await deleteList(listId);
-      router.refresh();
+      const result = await deleteList(listId);
+      if (!result.ok) {
+        setError(result.error);
+        setDeleting(false);
+      }
     } catch (error) {
       console.error("Error al borrar", error);
       setError("Error al borrar la lista");

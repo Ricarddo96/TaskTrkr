@@ -1,6 +1,5 @@
 "use client";
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { createCard, updateCard } from "@/app/actions/cards";
 
@@ -22,7 +21,6 @@ export function CardFormUpdate({
   const [error, setError] = useState("");
   const [updating, setUpdating] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const router = useRouter();
 
   useEffect(() => {
     setMounted(true);
@@ -38,21 +36,20 @@ export function CardFormUpdate({
         setUpdating(false);
         return;
       }
-      await updateCard(cardId, title.trim(), description.trim());
+      const result = await updateCard(cardId, title, description);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
       setTitle("");
       setDescription("");
-      router.refresh();
       if (onUpdateSuccessAction) {
         onUpdateSuccessAction();
       }
       return;
     } catch (error) {
       console.error("error al actualizar la tarjeta", error);
-      setError(
-        error instanceof Error
-          ? error.message
-          : "Error al actualizar la tarjeta"
-      );
+      setError("Error al actualizar la tarjeta");
     } finally {
       setUpdating(false);
     }
@@ -153,7 +150,6 @@ export default function CardForm({
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const router = useRouter();
 
   useEffect(() => {
     setMounted(true);
@@ -169,18 +165,19 @@ export default function CardForm({
         setCreating(false);
         return;
       }
-      await createCard(listId, title.trim(), description.trim());
+      const result = await createCard(listId, title, description);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
       setTitle("");
       setDescription("");
       if (closeFormAction) {
         closeFormAction();
       }
-      router.refresh();
     } catch (error) {
       console.error("error al crear la tarjeta", error);
-      setError(
-        error instanceof Error ? error.message : "Error al crear la tarjeta"
-      );
+      setError("Error al crear la tarjeta");
     } finally {
       setCreating(false);
     }

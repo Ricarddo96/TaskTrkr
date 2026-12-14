@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { archiveList, deleteList } from "../../actions/lists";
 import { ListFormUpdate } from "./ListForm";
 import { useBoardActions } from "@/app/components/boards/BoardActionsContext";
@@ -16,15 +15,17 @@ export default function ListMenu({
   const [showEditForm, setShowEditForm] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
-  const router = useRouter();
   const boardActions = useBoardActions();
 
   const handleArchive = async () => {
     setError("");
     try {
-      await archiveList(listId);
+      const result = await archiveList(listId);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
       boardActions?.removeList(listId);
-      router.refresh();
     } catch (err) {
       console.error("Error al archivar", err);
       setError("Error al archivar la lista");
@@ -38,8 +39,11 @@ export default function ListMenu({
     setDeleting(true);
     setError("");
     try {
-      await deleteList(listId);
-      router.refresh();
+      const result = await deleteList(listId);
+      if (!result.ok) {
+        setError(result.error);
+        setDeleting(false);
+      }
     } catch (err) {
       console.error("Error al borrar", err);
       setError("Error al borrar la lista");

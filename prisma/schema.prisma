@@ -76,3 +76,12 @@ model Card {
   @@index([listId, archived])
 }
 
+// Intentos de login recientes por cuenta (ver lib/loginRateLimit.ts)
+model LoginAttempt {
+  key       String   @id // SHA-256 del email
+  count     Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
