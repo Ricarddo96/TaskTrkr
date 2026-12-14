@@ -174,8 +174,7 @@ Para compilar sin tocar la base de datos, usa `npx next build`.
 │   ├── schema.prisma             modelo de datos
 │   └── migrations/               historial de migraciones SQL
 ├── public/                       fuentes, iconos, imágenes y vídeo de fondo
-├── changes.md                    explicación de los cambios recientes
-├── .DEPLOY.md                    guía de despliegue paso a paso
+├── changes.md                    explicación de los cambios recientes y guía de despliegue
 └── AGENTS.md                     instrucciones para agentes de IA, generadas por Next.js
 ```
 
@@ -510,7 +509,7 @@ La aplicación está pensada para Vercel con una base de datos PostgreSQL gestio
 
 `npm run build` aplica las migraciones pendientes en cada despliegue. Si los despliegues de vista previa usan la misma `DATABASE_URL` que producción, también migrarán la base de datos de producción.
 
-La guía completa está en [`.DEPLOY.md`](.DEPLOY.md).
+La guía completa está en [`changes.md`](changes.md#guía-de-deploy).
 
 ## Limitaciones conocidas
 
