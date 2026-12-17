@@ -20,9 +20,37 @@ export interface SearchItem {
   /** Etiqueta secundaria a la derecha (p. ej. la lista de una tarjeta) */
   badge?: string;
   done?: boolean;
+  /** Ids de las opciones de filtro que tiene el elemento (p. ej. etiquetas de una tarjeta) */
+  tags?: string[];
+  /** Ids con los que se evalúa el filtro, si no son solo `tags` (p. ej. también los de su lista) */
+  filterTags?: string[];
+}
+
+/** Opción de filtro (p. ej. una etiqueta). Se pinta como un chip de color. */
+export interface SearchFilterOption {
+  id: string;
+  /** Texto accesible */
+  label: string;
+  /** Texto visible en el chip; null = solo color */
+  text: string | null;
+  color: string;
+}
+
+/**
+ * Filtro opcional que aparece en la cabecera del desplegable. Con alguna opción marcada,
+ * solo se muestran los elementos que tengan al menos una (y basta con el filtro, sin texto).
+ */
+export interface SearchFilter {
+  title: string;
+  options: SearchFilterOption[];
+  selected: string[];
+  onToggle: (id: string) => void;
+  onClear: () => void;
 }
 
 const MAX_RESULTS = 8;
+/** Con un filtro activo se quiere ver todo lo que coincide, no solo lo primero */
+const MAX_FILTERED_RESULTS = 50;
 const KIND_RANK: Record<SearchItem["kind"], number> = { board: 0, list: 1, card: 2 };
 const noopSubscribe = () => () => {};
 
@@ -127,11 +155,13 @@ export default function NavSearch({
   onSelect,
   placeholder,
   ariaLabel,
+  filter,
 }: {
   items: SearchItem[];
   onSelect: (item: SearchItem) => void;
   placeholder: string;
   ariaLabel: string;
+  filter?: SearchFilter;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -147,10 +177,28 @@ export default function NavSearch({
   const deferredQuery = useDeferredValue(query);
   const normalizedQuery = normalize(deferredQuery.trim());
 
+  // Solo cuentan las opciones marcadas que siguen existiendo
+  const selectedTags = useMemo(() => {
+    if (!filter) return new Set<string>();
+    const existing = new Set(filter.options.map((o) => o.id));
+    return new Set(filter.selected.filter((id) => existing.has(id)));
+  }, [filter]);
+  const filterActive = selectedTags.size > 0;
+  const optionsById = useMemo(
+    () => new Map(filter?.options.map((o) => [o.id, o]) ?? []),
+    [filter]
+  );
+  const limit = filterActive ? MAX_FILTERED_RESULTS : MAX_RESULTS;
+
   const { results, total } = useMemo(() => {
-    if (!normalizedQuery) return { results: [], total: 0 };
+    if (!normalizedQuery && !filterActive) return { results: [], total: 0 };
     const all: Array<SearchItem & { inTitle: boolean }> = [];
     for (const item of items) {
+      if (filterActive && !(item.filterTags ?? item.tags)?.some((t) => selectedTags.has(t))) continue;
+      if (!normalizedQuery) {
+        all.push({ ...item, inTitle: true });
+        continue;
+      }
       const inTitle = normalize(item.title).includes(normalizedQuery);
       const inDescription =
         !inTitle && !!item.description && normalize(item.description).includes(normalizedQuery);
@@ -160,10 +208,13 @@ export default function NavSearch({
     all.sort(
       (a, b) => Number(b.inTitle) - Number(a.inTitle) || KIND_RANK[a.kind] - KIND_RANK[b.kind]
     );
-    return { results: all.slice(0, MAX_RESULTS), total: all.length };
-  }, [items, normalizedQuery]);
+    return { results: all.slice(0, limit), total: all.length };
+  }, [items, normalizedQuery, filterActive, selectedTags, limit]);
 
-  const showDropdown = open && query.trim().length > 0;
+  const hasFilterOptions = !!filter && filter.options.length > 0;
+  const searching = query.trim().length > 0 || filterActive;
+  // Con filtro disponible, el desplegable se abre al enfocar para poder elegir etiquetas
+  const showDropdown = open && (searching || hasFilterOptions);
   // Los resultados pueden encogerse mientras se escribe: acotamos el índice activo
   const current = Math.min(activeIndex, Math.max(results.length - 1, 0));
 
@@ -269,13 +320,32 @@ export default function NavSearch({
         aria-activedescendant={activeId}
         autoComplete="off"
         spellCheck={false}
-        className="nav-search-input w-full h-9 pl-9 pr-9 rounded-full text-sm text-white placeholder-white/60 dark:placeholder-white/90 bg-white/10 dark:bg-black/20 border border-white/20 backdrop-blur-sm transition-colors focus:outline-none focus:bg-white/20 dark:focus:bg-black/30 focus:border-white/40"
+        className={`nav-search-input w-full h-9 pl-9 ${filterActive ? "pr-20" : "pr-9"} rounded-full text-sm text-white placeholder-white/60 dark:placeholder-white/90 bg-white/10 dark:bg-black/20 border border-white/20 backdrop-blur-sm transition-colors focus:outline-none focus:bg-white/20 dark:focus:bg-black/30 focus:border-white/40`}
       />
-      {query ? (
+      {/* Filtro activo: se ve aunque el desplegable esté cerrado */}
+      {filterActive && (
+        <span
+          className="pointer-events-none absolute right-8 top-1/2 -translate-y-1/2 flex items-center -space-x-1"
+          title={`Filtrando por ${selectedTags.size} ${selectedTags.size === 1 ? "etiqueta" : "etiquetas"}`}
+        >
+          {[...selectedTags].slice(0, 4).map((id) => (
+            <span
+              key={id}
+              className="w-3 h-3 rounded-full ring-2 ring-white/40"
+              style={{ backgroundColor: optionsById.get(id)?.color }}
+            />
+          ))}
+          {selectedTags.size > 4 && (
+            <span className="pl-2 text-[11px] font-medium text-white/80">+{selectedTags.size - 4}</span>
+          )}
+        </span>
+      )}
+      {query || filterActive ? (
         <button
           type="button"
           onClick={() => {
             setQuery("");
+            filter?.onClear();
             inputRef.current?.focus();
           }}
           className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-white/70 hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
@@ -298,11 +368,67 @@ export default function NavSearch({
             className="nav-search-dropdown fixed z-9999 rounded-xl bg-white/85 dark:bg-gray-900/90 backdrop-blur-lg border border-white/60 dark:border-white/10 shadow-xl shadow-black/15 overflow-hidden"
             style={{ top: position.top, left: position.left, width: position.width }}
           >
-            <div className="px-3 pt-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-400" aria-live="polite">
-              {total === 0
-                ? "Sin coincidencias"
-                : `${total} ${total === 1 ? "coincidencia" : "coincidencias"}${total > MAX_RESULTS ? ` · mostrando ${MAX_RESULTS}` : ""}`}
-            </div>
+            {hasFilterOptions && (
+              <div className="px-3 pt-2.5 pb-2 border-b border-gray-200/70 dark:border-white/10">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                    {filter.title}
+                  </span>
+                  {filterActive && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()} // no perder el foco del input
+                      onClick={filter.onClear}
+                      className="text-[11px] font-medium text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white cursor-pointer"
+                    >
+                      Quitar filtro
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-0.5" role="group" aria-label={filter.title}>
+                  {filter.options.map((option) => {
+                    const pressed = selectedTags.has(option.id);
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={pressed}
+                        aria-label={option.label}
+                        title={option.label}
+                        onMouseDown={(e) => e.preventDefault()} // no perder el foco del input
+                        onClick={() => {
+                          filter.onToggle(option.id);
+                          setActiveIndex(0);
+                        }}
+                        className={`inline-flex items-center h-6 max-w-40 rounded px-2 text-xs font-medium text-gray-900 transition-all cursor-pointer ${
+                          option.text ? "" : "min-w-10"
+                        } ${
+                          pressed
+                            ? "ring-2 ring-offset-1 ring-gray-700 ring-offset-white dark:ring-gray-100 dark:ring-offset-gray-900"
+                            : filterActive
+                              ? "opacity-50 hover:opacity-80"
+                              : "hover:brightness-95"
+                        }`}
+                        style={{ backgroundColor: option.color }}
+                      >
+                        <span className="truncate">{option.text ?? ""}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {searching ? (
+              <div className="px-3 pt-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-400" aria-live="polite">
+                {total === 0
+                  ? "Sin coincidencias"
+                  : `${total} ${total === 1 ? "coincidencia" : "coincidencias"}${total > limit ? ` · mostrando ${limit}` : ""}`}
+              </div>
+            ) : (
+              <p className="px-3 py-2.5 text-xs text-gray-500 dark:text-gray-400">
+                Escribe para buscar o elige etiquetas para filtrar las tarjetas.
+              </p>
+            )}
             {results.length > 0 && (
               <ul id={listboxId} role="listbox" className="max-h-[60vh] overflow-y-auto p-1.5 pt-0">
                 {results.map((item, i) => (
@@ -322,6 +448,16 @@ export default function NavSearch({
                       <span title={KIND_LABEL[item.kind]}>
                         <KindIcon kind={item.kind} />
                       </span>
+                      {item.tags && item.tags.length > 0 && (
+                        <span className="flex shrink-0 items-center gap-0.5" aria-hidden="true">
+                          {item.tags.slice(0, 4).map((t) => {
+                            const option = optionsById.get(t);
+                            return option ? (
+                              <span key={t} className="w-2 h-2 rounded-full" style={{ backgroundColor: option.color }} />
+                            ) : null;
+                          })}
+                        </span>
+                      )}
                       <span className={`flex-1 text-sm font-medium truncate ${item.done ? "text-gray-500 dark:text-gray-400 line-through" : "text-gray-800 dark:text-gray-100"}`}>
                         {item.inTitle ? highlight(item.title, normalizedQuery) : item.title}
                       </span>
@@ -340,9 +476,11 @@ export default function NavSearch({
                 ))}
               </ul>
             )}
-            {total === 0 && (
+            {searching && total === 0 && (
               <p className="px-3 pb-3 text-sm text-gray-500 dark:text-gray-400">
-                Nada coincide con «{deferredQuery.trim()}».
+                {deferredQuery.trim()
+                  ? `Nada coincide con «${deferredQuery.trim()}»${filterActive ? " con esas etiquetas" : ""}.`
+                  : "Ninguna tarjeta tiene esas etiquetas."}
               </p>
             )}
           </div>,

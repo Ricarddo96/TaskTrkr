@@ -88,6 +88,11 @@ export async function reorderCard(
         await tx.card.update({ where: { id: card.id }, data: { listId: targetList.id } });
       }
 
+      // Las etiquetas son del tablero: si la tarjeta cambia de tablero, las del anterior no valen
+      if (targetList.boardId !== card.list.boardId) {
+        await tx.cardLabel.deleteMany({ where: { cardId: card.id } });
+      }
+
       // newIndex es una posición en pantalla, no un valor de `order`: borrar tarjetas deja huecos.
       // Se inserta por posición y se renumera la lista de destino.
       const others = await tx.card.findMany({

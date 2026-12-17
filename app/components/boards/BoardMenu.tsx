@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { deleteBoard } from "@/app/actions/boards";
 import { BoardFormUpdate } from "./BoardForm";
-import ActionMenu, { EditIcon, TrashIcon } from "@/app/components/menu/ActionMenu";
+import ActionMenu, { EditIcon, TagIcon, TrashIcon } from "@/app/components/menu/ActionMenu";
+import { useBoardTiles } from "./BoardTilesContext";
 
 export default function BoardMenu({
   boardId,
@@ -14,6 +15,7 @@ export default function BoardMenu({
   const [showEditForm, setShowEditForm] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
+  const boardTiles = useBoardTiles();
 
   const handleDelete = async () => {
     if (
@@ -58,6 +60,21 @@ export default function BoardMenu({
               setShowEditForm(true);
             },
           },
+          // Solo en /boards (BoardTilesProvider)
+          ...(boardTiles
+            ? [
+                {
+                  key: "labels",
+                  label: "Etiquetas",
+                  icon: <TagIcon />,
+                  closeFirst: true,
+                  onSelect: () => {
+                    setError("");
+                    boardTiles.openLabelPicker(boardId);
+                  },
+                },
+              ]
+            : []),
           {
             key: "delete",
             label: "Borrar",

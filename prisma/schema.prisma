@@ -12,72 +12,157 @@ datasource db {
 
 // Modelos básicos para el clon de Trello
 model User {
-  id        String   @id @default(uuid())
-  email     String   @unique
-  name      String?
-  password  String
-  bio       String?
+  id              String    @id @default(uuid())
+  email           String    @unique
+  name            String?
+  password        String
+  bio             String?
   // Mostrar solo las iniciales, y no el nombre, en la barra lateral
-  showInitials Boolean @default(false)
+  showInitials    Boolean   @default(false)
   // Avatar guardado en BD (ya redimensionado en el cliente a 256x256)
   avatar          Bytes?
   avatarType      String?
   avatarUpdatedAt DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   boards Board[]
+  labels UserLabel[]
 }
 
 model Board {
-  id        String   @id @default(uuid())
-  title     String
-  ownerId   String
-  order     Int      @default(0)
+  id         String   @id @default(uuid())
+  title      String
+  ownerId    String
+  order      Int      @default(0)
   // Archivo de public/img/boards_bg elegido por el usuario; null = automático según el id
   background String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  owner  User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  lists  List[]
+  owner      User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  lists      List[]
+  // Etiquetas propias del tablero, para sus tarjetas y listas
+  labels     Label[]
+  // Etiquetas del usuario puestas a este tablero (página /boards)
+  userLabels BoardUserLabel[]
 
   @@index([ownerId, order])
 }
 
 model List {
-  id        String   @id @default(uuid())
-  title     String
-  boardId   String
-  order     Int      @default(0)
+  id         String    @id @default(uuid())
+  title      String
+  boardId    String
+  order      Int       @default(0)
   // Archivado: la lista se oculta pero conserva id, boardId y order para poder restaurarla
   archived   Boolean   @default(false)
   archivedAt DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 
-  board Board  @relation(fields: [boardId], references: [id], onDelete: Cascade)
-  cards Card[]
+  board  Board       @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  cards  Card[]
+  labels ListLabel[]
 
   @@index([boardId, archived])
 }
 
 model Card {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   title       String
   description String?
   listId      String
-  order       Int      @default(0)
-  done        Boolean  @default(false)
+  order       Int       @default(0)
+  done        Boolean   @default(false)
   // Archivado: la tarjeta se oculta pero conserva id, listId y order para poder restaurarla
-  archived    Boolean  @default(false)
+  archived    Boolean   @default(false)
   archivedAt  DateTime?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
-  list List @relation(fields: [listId], references: [id], onDelete: Cascade)
+  list   List        @relation(fields: [listId], references: [id], onDelete: Cascade)
+  labels CardLabel[]
 
   @@index([listId, archived])
+}
+
+// Etiquetas definidas a nivel de tablero; cualquier tarjeta o lista del tablero puede usarlas
+model Label {
+  id        String   @id @default(uuid())
+  boardId   String
+  // Nombre opcional: una etiqueta puede ser solo un color
+  name      String?
+  // Clave de la paleta predefinida (p. ej. "green", "red"); se valida en la app
+  color     String
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  board Board       @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  cards CardLabel[]
+  lists ListLabel[]
+
+  @@index([boardId, order])
+}
+
+// Tabla intermedia explícita Card <-> Label
+model CardLabel {
+  cardId    String
+  labelId   String
+  // Momento en que se asignó la etiqueta (permite ordenar por antigüedad de asignación)
+  createdAt DateTime @default(now())
+
+  card  Card  @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  label Label @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([cardId, labelId])
+  @@index([labelId])
+}
+
+// Tabla intermedia explícita List <-> Label (mismas etiquetas del tablero que las tarjetas)
+model ListLabel {
+  listId    String
+  labelId   String
+  // Momento en que se asignó la etiqueta (permite ordenar por antigüedad de asignación)
+  createdAt DateTime @default(now())
+
+  list  List  @relation(fields: [listId], references: [id], onDelete: Cascade)
+  label Label @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([listId, labelId])
+  @@index([labelId])
+}
+
+// Etiquetas del usuario para clasificar sus tableros en /boards (independientes de las de
+// cada tablero). Misma paleta y reglas que Label.
+model UserLabel {
+  id        String   @id @default(uuid())
+  userId    String
+  name      String?
+  color     String
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  boards BoardUserLabel[]
+
+  @@index([userId, order])
+}
+
+// Tabla intermedia explícita Board <-> UserLabel
+model BoardUserLabel {
+  boardId   String
+  labelId   String
+  // Momento en que se asignó la etiqueta (permite ordenar por antigüedad de asignación)
+  createdAt DateTime @default(now())
+
+  board Board     @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  label UserLabel @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([boardId, labelId])
+  @@index([labelId])
 }
 
 // Intentos de login recientes por cuenta (ver lib/loginRateLimit.ts)
@@ -88,4 +173,3 @@ model LoginAttempt {
 
   @@index([expiresAt])
 }
-

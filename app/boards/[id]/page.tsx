@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { CARD_ORDER } from "@/lib/cardOrder";
+import { LABEL_ORDER, toLabelData } from "@/lib/labels";
 import { requirePageSession } from "@/lib/authUser";
 import AddListButton from "@/app/components/lists/AddListButton";
 import BoardsLayout from "@/app/components/boards/BoardsLayout";
@@ -13,6 +14,7 @@ import CardSearch from "@/app/components/boards/CardSearch";
 import { BoardBackgroundProvider } from "@/app/components/boards/BoardBackgroundContext";
 import BoardBackground from "@/app/components/boards/BoardBackground";
 import BackgroundPicker from "@/app/components/boards/BackgroundPicker";
+import { LabelsProvider } from "@/app/components/labels/LabelsContext";
 
 export default async function BoardDetailPage({
   params,
@@ -24,13 +26,22 @@ export default async function BoardDetailPage({
   const board = await prisma.board.findUnique({
     where: { id },
     include: {
+      labels: {
+        orderBy: LABEL_ORDER,
+        select: { id: true, name: true, color: true },
+      },
       lists: {
         where: { archived: false },
         orderBy: { order: "asc" },
         include: {
+          labels: { orderBy: { createdAt: "asc" }, select: { labelId: true } },
           cards: {
             where: { archived: false },
             orderBy: CARD_ORDER,
+            include: {
+              // Solo los ids: los datos de cada etiqueta salen de board.labels
+              labels: { orderBy: { createdAt: "asc" }, select: { labelId: true } },
+            },
           },
         },
       },
@@ -71,8 +82,24 @@ export default async function BoardDetailPage({
   }
   const bg = resolveBackground(board, backgrounds);
 
+  const labels = board.labels.map(toLabelData);
+  // Listas y tarjetas viajan al cliente con `labelIds` en vez de la tabla intermedia
+  const lists = board.lists.map((list) => ({
+    id: list.id,
+    title: list.title,
+    labelIds: list.labels.map((ll) => ll.labelId),
+    cards: list.cards.map((card) => ({
+      id: card.id,
+      title: card.title,
+      description: card.description,
+      done: card.done,
+      labelIds: card.labels.map((cl) => cl.labelId),
+    })),
+  }));
+
   return (
-    <BoardSearchProvider initialLists={board.lists}>
+    <BoardSearchProvider initialLists={lists}>
+    <LabelsProvider key={board.id} initialLabels={labels}>
     <BoardBackgroundProvider key={board.id} boardId={board.id} backgrounds={backgrounds} initial={bg}>
     <div
       className="min-h-svh relative"
@@ -91,11 +118,12 @@ export default async function BoardDetailPage({
             <AddListButton boardId={board.id} />
           </div>
         </div>
-        <BoardWithDragDrop board={board} />
+        <BoardWithDragDrop board={{ id: board.id, title: board.title, lists }} />
       </div>
       </BoardsLayout>
     </div>
     </BoardBackgroundProvider>
+    </LabelsProvider>
     </BoardSearchProvider>
   );
 }

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { archiveList, deleteList } from "../../actions/lists";
 import { ListFormUpdate } from "./ListForm";
 import { useBoardActions } from "@/app/components/boards/BoardActionsContext";
-import ActionMenu, { ArchiveIcon, EditIcon, TrashIcon } from "@/app/components/menu/ActionMenu";
+import ActionMenu, { ArchiveIcon, EditIcon, TagIcon, TrashIcon } from "@/app/components/menu/ActionMenu";
 
 export default function ListMenu({
   listId,
@@ -67,6 +67,16 @@ export default function ListMenu({
             onSelect: () => {
               setError("");
               setShowEditForm(true);
+            },
+          },
+          {
+            key: "labels",
+            label: "Etiquetas",
+            icon: <TagIcon />,
+            closeFirst: true,
+            onSelect: () => {
+              setError("");
+              boardActions?.openLabelPicker({ kind: "list", id: listId });
             },
           },
           {

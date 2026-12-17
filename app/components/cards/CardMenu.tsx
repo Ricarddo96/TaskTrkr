@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { deleteCard } from "../../actions/cards";
 import { CardFormUpdate } from "./CardForm";
-import ActionMenu, { EditIcon, TrashIcon } from "@/app/components/menu/ActionMenu";
+import ActionMenu, { EditIcon, TagIcon, TrashIcon } from "@/app/components/menu/ActionMenu";
+import { useBoardActions } from "@/app/components/boards/BoardActionsContext";
 
 export default function CardMenu({
   cardId,
@@ -14,6 +15,7 @@ export default function CardMenu({
   currentDescription?: string | null;
 }) {
   const [showEditForm, setShowEditForm] = useState(false);
+  const boardActions = useBoardActions();
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
 
@@ -52,6 +54,16 @@ export default function CardMenu({
             onSelect: () => {
               setError("");
               setShowEditForm(true);
+            },
+          },
+          {
+            key: "labels",
+            label: "Etiquetas",
+            icon: <TagIcon />,
+            closeFirst: true,
+            onSelect: () => {
+              setError("");
+              boardActions?.openLabelPicker({ kind: "card", id: cardId });
             },
           },
           {

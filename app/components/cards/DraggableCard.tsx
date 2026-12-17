@@ -6,6 +6,7 @@ import type { CSSProperties, PointerEvent } from "react";
 import { memo, useState } from "react";
 import { archiveCard, setCardDone } from "@/app/actions/cards";
 import { useBoardActions } from "@/app/components/boards/BoardActionsContext";
+import AssignedLabels from "@/app/components/labels/AssignedLabels";
 
 // Evita que pulsar los controles de la card inicie un drag (dnd-kit escucha onPointerDown)
 const stopDrag = (e: PointerEvent) => e.stopPropagation();
@@ -15,6 +16,7 @@ interface DraggableCardProps {
   title: string;
   description?: string | null;
   done: boolean;
+  labelIds: string[];
   listId: string;
 }
 
@@ -23,6 +25,7 @@ function DraggableCard({
   title,
   description,
   done,
+  labelIds,
   listId,
 }: DraggableCardProps) {
   const router = useRouter();
@@ -118,6 +121,7 @@ function DraggableCard({
         </button>
 
         <div className="flex-1 min-w-0">
+          <AssignedLabels labelIds={labelIds} className="mb-1.5 mt-0.5" />
           <div
             className={`font-medium truncate transition-colors duration-300 ${
               done ? "text-gray-500 dark:text-gray-400 line-through decoration-gray-400" : "text-gray-800 dark:text-gray-100"

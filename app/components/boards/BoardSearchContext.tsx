@@ -4,7 +4,14 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 export interface SearchableList {
   id: string;
   title: string;
-  cards: Array<{ id: string; title: string; description: string | null; done: boolean }>;
+  labelIds: string[];
+  cards: Array<{
+    id: string;
+    title: string;
+    description: string | null;
+    done: boolean;
+    labelIds: string[];
+  }>;
 }
 
 interface BoardSearchContextValue {

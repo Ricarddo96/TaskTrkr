@@ -22,17 +22,15 @@ import {
 } from "@dnd-kit/sortable";
 import Image from "next/image";
 import Link from "next/link";
-import { useRef, useState, type CSSProperties, type SyntheticEvent, useId } from "react";
+import { useMemo, useRef, useState, type CSSProperties, type SyntheticEvent, useId } from "react";
 import { reorderBoards } from "@/app/actions/boards";
+import AssignedLabels from "@/app/components/labels/AssignedLabels";
+import { useLabels } from "@/app/components/labels/LabelsContext";
+import { hasAnyLabel } from "@/app/components/labels/labelFilter";
 import BoardMenu from "./BoardMenu";
+import { useBoardTiles, type BoardTileData } from "./BoardTilesContext";
 
-export interface BoardTileData {
-  id: string;
-  title: string;
-  /** Fecha ya formateada en el servidor (evita diferencias de hidratación) */
-  createdLabel: string;
-  bg: string | null;
-}
+export type { BoardTileData };
 
 const dropAnimation: DropAnimation = {
   duration: 220,
@@ -66,6 +64,7 @@ function BoardTileContent({ board, withMenu }: { board: BoardTileData; withMenu:
           <div className="absolute inset-0 bg-linear-to-b from-black/30 to-black/50 dark:from-black/50 dark:to-black/70" aria-hidden />
         </>
       )}
+      <AssignedLabels labelIds={board.labelIds} className="absolute top-3 left-4 right-4" />
       <div className="flex-1" />
       <div className="absolute inset-x-0 bottom-0 bg-linear-to-t px-6 py-4 flex items-center justify-between">
         <div className="pr-3 flex-1 min-w-0">
@@ -137,22 +136,30 @@ function SortableBoardTile({
   );
 }
 
-export default function SortableBoardsGrid({ boards }: { boards: BoardTileData[] }) {
+/**
+ * Grid reordenable de /boards. Los tableros (con sus cambios optimistas) viven en
+ * BoardTilesContext; el filtro por etiqueta del buscador oculta los que no coinciden.
+ */
+export default function SortableBoardsGrid() {
   // id estable entre servidor y cliente para los atributos aria de dnd-kit
   // (sin él usa un contador global y se produce un hydration mismatch)
   const dndId = useId();
-  const [items, setItems] = useState(boards);
-  const [prevBoards, setPrevBoards] = useState(boards);
+  const tiles = useBoardTiles();
+  const items = useMemo(() => tiles?.boards ?? [], [tiles?.boards]);
+  const setItems = tiles?.setBoards ?? (() => {});
+  const labelsCtx = useLabels();
+  const filterIds = labelsCtx?.filterIds;
+  const filtering = !!filterIds && filterIds.size > 0;
+  // Los índices del arrastre se calculan sobre `items` (todos): mover entre tableros visibles
+  // con otros ocultos en medio mantiene el orden relativo de los ocultos
+  const visible = useMemo(
+    () => (filtering ? items.filter((b) => hasAnyLabel(b.labelIds, filterIds!)) : items),
+    [items, filtering, filterIds]
+  );
   const [activeId, setActiveId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const suppressClickRef = useRef(false);
   const lastOpRef = useRef(0);
-
-  // Si el servidor manda datos nuevos (crear / editar / borrar tablero), sincronizamos
-  if (boards !== prevBoards) {
-    setPrevBoards(boards);
-    setItems(boards);
-  }
 
   const sensors = useSensors(
     // Ratón: arrastre tras moverse 6px (un click normal sigue abriendo el tablero)
@@ -230,9 +237,24 @@ export default function SortableBoardsGrid({ boards }: { boards: BoardTileData[]
         </p>
       )}
 
-      <SortableContext items={items.map((b) => b.id)} strategy={rectSortingStrategy}>
+      {filtering && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 text-sm text-white/90">
+          {visible.length === 0
+            ? "Ningún tablero tiene las etiquetas seleccionadas."
+            : "Mostrando solo tableros con las etiquetas seleccionadas."}
+          <button
+            type="button"
+            onClick={labelsCtx?.clearFilter}
+            className="px-2.5 py-0.5 rounded-md text-xs font-medium bg-white/20 hover:bg-white/30 transition-colors cursor-pointer"
+          >
+            Quitar filtro
+          </button>
+        </div>
+      )}
+
+      <SortableContext items={visible.map((b) => b.id)} strategy={rectSortingStrategy}>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 gap-6">
-          {items.map((board) => (
+          {visible.map((board) => (
             <SortableBoardTile key={board.id} board={board} suppressClickRef={suppressClickRef} />
           ))}
         </div>

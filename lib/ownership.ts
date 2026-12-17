@@ -37,3 +37,22 @@ export async function requireOwnedCard(cardId: string) {
   if (!card) throw new ActionError("Tarjeta no encontrada");
   return card;
 }
+
+export async function requireOwnedLabel(labelId: string) {
+  const id = requireText(labelId, "La etiqueta es requerida");
+  const { userId } = await requireSession();
+  const label = await prisma.label.findFirst({
+    where: { id, board: { ownerId: userId } },
+  });
+  if (!label) throw new ActionError("Etiqueta no encontrada");
+  return label;
+}
+
+/** Etiqueta de usuario (las que se ponen a los tableros en /boards). */
+export async function requireOwnedUserLabel(labelId: string) {
+  const id = requireText(labelId, "La etiqueta es requerida");
+  const { userId } = await requireSession();
+  const label = await prisma.userLabel.findFirst({ where: { id, userId } });
+  if (!label) throw new ActionError("Etiqueta no encontrada");
+  return label;
+}

@@ -2,15 +2,18 @@ import DroppableList from "./DroppableList";
 import ListMenu from "./ListMenu";
 import { useSortable } from "@dnd-kit/sortable";
 import type { CSSProperties } from "react";
+import AssignedLabels from "@/app/components/labels/AssignedLabels";
 
 interface DraggableListProps {
   id: string;
   title: string;
+  labelIds: string[];
   cards: Array<{
     id: string;
     title: string;
     description: string | null;
     done: boolean;
+    labelIds: string[];
   }>;
 }
 
@@ -54,9 +57,12 @@ export default function DraggableList(list: DraggableListProps) {
         className="flex justify-between items-center p-4 pb-3 border-b border-gray-200 dark:border-white/10 cursor-grab active:cursor-grabbing select-none"
         {...listeners}
       >
-        <h3 className="font-semibold text-gray-800 dark:text-gray-100 text-lg flex-1 min-w-0 pr-2 truncate">
-          {list.title}
-        </h3>
+        <div className="flex-1 min-w-0 pr-2">
+          <AssignedLabels labelIds={list.labelIds} className="mb-1.5" />
+          <h3 className="font-semibold text-gray-800 dark:text-gray-100 text-lg truncate">
+            {list.title}
+          </h3>
+        </div>
         <div
           onClick={(e) => {
             e.stopPropagation();

@@ -15,12 +15,16 @@ import {
 import { reorderCard } from "@/app/actions/cards";
 import { reorderList } from "@/app/actions/lists";
 import DroppableBoard from "./DroppableBoard";
-import { useEffect, useMemo, useRef, useState, useId } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useId } from "react";
 import { useRouter } from "next/navigation";
 import { BoardActions, BoardActionsContext } from "./BoardActionsContext";
 import { useBoardSearch } from "./BoardSearchContext";
 import { useRefreshOnLeave } from "./useRefreshOnLeave";
 import type { ActionResult } from "@/lib/actionResult";
+import AssignedLabels from "@/app/components/labels/AssignedLabels";
+import LabelPicker, { type LabelPickerActions } from "@/app/components/labels/LabelPicker";
+import { LABEL_LIMITS, type LabelTarget } from "@/lib/labels";
+import { createLabel, deleteLabel, setCardLabel, setListLabel, updateLabel } from "@/app/actions/labels";
 
 /** Lanza si la acción falló, para que el .catch() haga el rollback optimista. */
 const throwIfFailed = (result: ActionResult) => {
@@ -34,11 +38,13 @@ export interface BoardWithDragDropProps {
     lists: Array<{
       id: string;
       title: string;
+      labelIds: string[];
       cards: Array<{
         id: string;
         title: string;
         description: string | null;
         done: boolean;
+        labelIds: string[];
       }>;
     }>;
   };
@@ -53,6 +59,12 @@ function findCard(board: BoardData, cardId: string): CardPosition | null {
     if (index !== -1) return { listId: list.id, index };
   }
   return null;
+}
+
+/** Pone o quita un id de una lista de ids (devuelve la misma si no cambia nada). */
+function toggleId(ids: string[], id: string, assigned: boolean) {
+  if (ids.includes(id) === assigned) return ids;
+  return assigned ? [...ids, id] : ids.filter((x) => x !== id);
 }
 
 /** Deja la tarjeta en esa posición, esté donde esté ahora. */
@@ -140,6 +152,8 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
   const [boardData, setBoardData] = useState<BoardData>(board);
   const [activeListId, setActiveListId] = useState<string | null>(null);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
+  const [labelPickerTarget, setLabelPickerTarget] = useState<LabelTarget | null>(null);
+  const closeLabelPicker = useCallback(() => setLabelPickerTarget(null), []);
 
   const lastCardMoveOpIdRef = useRef(0);
   // Posición al empezar el arrastre. No sirve `active.data`: handleDragOver cambia la tarjeta
@@ -171,6 +185,25 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
             cards: list.cards.map((c) => (c.id === cardId ? { ...c, done } : c)),
           })),
         })),
+      toggleCardLabel: (cardId, labelId, assigned) =>
+        setBoardData((prev) => ({
+          ...prev,
+          lists: prev.lists.map((list) => ({
+            ...list,
+            cards: list.cards.map((c) =>
+              c.id === cardId ? { ...c, labelIds: toggleId(c.labelIds, labelId, assigned) } : c
+            ),
+          })),
+        })),
+      toggleListLabel: (listId, labelId, assigned) =>
+        setBoardData((prev) => ({
+          ...prev,
+          lists: prev.lists.map((list) =>
+            list.id === listId
+              ? { ...list, labelIds: toggleId(list.labelIds, labelId, assigned) }
+              : list
+          ),
+        })),
       removeCard: (cardId) =>
         setBoardData((prev) => ({
           ...prev,
@@ -184,6 +217,7 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
           ...prev,
           lists: prev.lists.filter((l) => l.id !== listId),
         })),
+      openLabelPicker: setLabelPickerTarget,
     }),
     []
   );
@@ -373,6 +407,35 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
     setActiveCardId(null);
   };
 
+  // Etiquetas actuales del elemento del selector; undefined si ya no está en el tablero
+  // (borrado o archivado con el selector abierto): entonces no se pinta
+  const labelPickerIds = !labelPickerTarget
+    ? undefined
+    : labelPickerTarget.kind === "list"
+      ? boardData.lists.find((l) => l.id === labelPickerTarget.id)?.labelIds
+      : boardData.lists
+          .flatMap((l) => l.cards)
+          .find((c) => c.id === labelPickerTarget.id)?.labelIds;
+
+  const labelPickerActions = useMemo<LabelPickerActions | null>(() => {
+    if (!labelPickerTarget) return null;
+    const { kind, id } = labelPickerTarget;
+    return {
+      toggleLocal: (labelId, assigned) =>
+        kind === "card"
+          ? boardActions.toggleCardLabel(id, labelId, assigned)
+          : boardActions.toggleListLabel(id, labelId, assigned),
+      // setCardLabel / setListLabel no revalidan: trackChange refresca al salir del tablero
+      persist: (labelId, assigned) =>
+        trackChange(
+          kind === "card" ? setCardLabel(id, labelId, assigned) : setListLabel(id, labelId, assigned)
+        ),
+      create: (name, color) => createLabel(board.id, name, color, labelPickerTarget),
+      update: updateLabel,
+      remove: deleteLabel,
+    };
+  }, [labelPickerTarget, boardActions, trackChange, board.id]);
+
   const activeList = activeListId
     ? boardData.lists.find((list) => list.id === activeListId)
     : null;
@@ -398,7 +461,8 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
       <DragOverlay dropAnimation={null}>
         {activeList && (
           <div className="w-[300px] min-w-[300px] bg-white/70 dark:bg-gray-900/70 backdrop-blur-lg rounded-lg shadow-2xl flex flex-col rotate-1 opacity-95">
-            <div className="flex justify-between items-center p-4 pb-3 border-b border-gray-200 dark:border-white/10 select-none">
+            <div className="p-4 pb-3 border-b border-gray-200 dark:border-white/10 select-none">
+              <AssignedLabels labelIds={activeList.labelIds} className="mb-2" />
               <h3 className="font-semibold text-gray-800 dark:text-gray-100 text-lg flex-1 pr-2">
                 {activeList.title}
               </h3>
@@ -432,6 +496,7 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
         )}
         {activeCard && (
           <div className="bg-white/80 dark:bg-gray-800/90 backdrop-blur-sm px-3 py-2 rounded shadow-2xl rotate-2 opacity-95 min-w-[280px] max-w-[280px] cursor-grabbing overflow-hidden">
+            <AssignedLabels labelIds={activeCard.labelIds} className="mb-1.5" />
             <div className="font-medium text-gray-800 dark:text-gray-100 truncate">{activeCard.title}</div>
             {activeCard.description && (
               <div className="text-sm text-gray-600 dark:text-gray-300 mt-1 truncate">
@@ -442,6 +507,19 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
         )}
       </DragOverlay>
     </DndContext>
+    {labelPickerTarget && labelPickerIds && labelPickerActions && (
+      <LabelPicker
+        assignedIds={labelPickerIds}
+        actions={labelPickerActions}
+        texts={{
+          title: labelPickerTarget.kind === "card" ? "Etiquetas de la tarjeta" : "Etiquetas de la lista",
+          empty: "Este tablero aún no tiene etiquetas.",
+          confirmDelete: "¿Borrar esta etiqueta? Se quitará de todas las tarjetas y listas del tablero.",
+        }}
+        limit={LABEL_LIMITS.perBoard}
+        onClose={closeLabelPicker}
+      />
+    )}
     </BoardActionsContext.Provider>
   );
 }
