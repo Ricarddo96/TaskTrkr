@@ -57,17 +57,17 @@ export function BoardFormUpdate({
       onClick={closeFormAction}
     >
       <div
-        className="max-w-md w-full mx-4 bg-white/90 backdrop-blur-lg rounded-lg shadow-lg p-6"
+        className="max-w-md w-full mx-4 bg-white/90 backdrop-blur-lg dark:bg-gray-900/90 rounded-lg shadow-lg p-6"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-xl font-semibold mb-4 text-gray-700 text-center">
+        <h2 className="text-xl font-semibold mb-4 text-gray-700 dark:text-gray-100 text-center">
           Editar tablero
         </h2>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div>
             <label
               htmlFor="board-title-update"
-              className="block text-sm font-medium text-gray-700 mb-2"
+              className="block text-sm font-medium text-gray-700 mb-2 dark:text-gray-300"
             >
               Título del tablero
             </label>
@@ -80,10 +80,10 @@ export function BoardFormUpdate({
                 setTitle(e.target.value);
                 if (error) setError("");
               }}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-white/70 text-gray-800 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-gray-400 focus:border-gray-400"
+              className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-white/70 text-gray-800 placeholder-gray-500 dark:border-white/15 dark:bg-white/5 dark:text-gray-100 dark:placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-gray-400 focus:border-gray-400"
             />
             {error && (
-              <div className="text-red-500 text-sm mt-2" role="alert">
+              <div className="text-red-500 text-sm dark:text-red-400 mt-2" role="alert">
                 {error}
               </div>
             )}
@@ -93,14 +93,14 @@ export function BoardFormUpdate({
             <button
               type="button"
               onClick={closeFormAction}
-              className="px-4 py-2 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-300/70 transition-colors active:scale-98"
+              className="px-4 py-2 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-300/70 dark:text-gray-300 dark:hover:bg-white/10 transition-colors active:scale-98"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={updating}
-              className="px-4 py-2 bg-gray-500 text-white rounded-lg shadow-sm hover:bg-gray-600 hover:shadow-md transition-all duration-300 ease-in-out text-sm font-medium active:scale-98 disabled:bg-gray-400 disabled:cursor-not-allowed"
+              className="px-4 py-2 bg-gray-500 text-white rounded-lg shadow-sm hover:bg-gray-600 hover:shadow-md transition-all duration-300 ease-in-out text-sm font-medium active:scale-98 disabled:bg-gray-400 dark:disabled:bg-gray-700 disabled:cursor-not-allowed"
             >
               {updating ? "Actualizando..." : "Actualizar tablero"}
             </button>
@@ -147,17 +147,17 @@ export default function BoardForm({
       onClick={closeFormAction}
     >
        <div
-         className="max-w-md w-full mx-4 bg-white/90 backdrop-blur-lg rounded-lg shadow-lg p-6"
+         className="max-w-md w-full mx-4 bg-white/90 backdrop-blur-lg dark:bg-gray-900/90 rounded-lg shadow-lg p-6"
          onClick={(e) => e.stopPropagation()} 
        >
-        <h2 className="text-xl font-semibold mb-4 text-gray-700 text-center">
+        <h2 className="text-xl font-semibold mb-4 text-gray-700 dark:text-gray-100 text-center">
           Nuevo tablero
         </h2>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div>
             <label
               htmlFor="board-title"
-              className="block text-sm font-medium text-gray-700 mb-2"
+              className="block text-sm font-medium text-gray-700 mb-2 dark:text-gray-300"
             >
               Título del tablero
             </label>
@@ -167,7 +167,7 @@ export default function BoardForm({
               placeholder="Ej. Proyecto personal"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-white/70 text-gray-800 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-gray-400 focus:border-gray-400"
+              className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-white/70 text-gray-800 placeholder-gray-500 dark:border-white/15 dark:bg-white/5 dark:text-gray-100 dark:placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-gray-400 focus:border-gray-400"
             />
           </div>
 
@@ -175,7 +175,7 @@ export default function BoardForm({
             <button
               type="button"
               onClick={closeFormAction}
-              className="px-4 py-2 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-300/70 transition-colors active:scale-98"
+              className="px-4 py-2 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-300/70 dark:text-gray-300 dark:hover:bg-white/10 transition-colors active:scale-98"
             >
               Cancelar
             </button>

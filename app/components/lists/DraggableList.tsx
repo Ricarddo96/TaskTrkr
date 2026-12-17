@@ -43,7 +43,7 @@ export default function DraggableList(list: DraggableListProps) {
   return (
     <div
       key={list.id}
-      className="list-enter w-full md:w-[300px] md:min-w-[300px] bg-white/80 backdrop-blur-lg rounded-lg shadow-lg flex flex-col"
+      className="list-enter w-full md:w-[300px] md:min-w-[300px] bg-white/80 dark:bg-gray-900/80 backdrop-blur-lg rounded-lg shadow-lg flex flex-col"
       ref={setNodeRef}
       data-list-id={list.id}
       style={style}
@@ -51,10 +51,10 @@ export default function DraggableList(list: DraggableListProps) {
       data-dragging={isDragging ? "true" : "false"}
     >
       <div
-        className="flex justify-between items-center p-4 pb-3 border-b border-gray-200 cursor-grab active:cursor-grabbing select-none"
+        className="flex justify-between items-center p-4 pb-3 border-b border-gray-200 dark:border-white/10 cursor-grab active:cursor-grabbing select-none"
         {...listeners}
       >
-        <h3 className="font-semibold text-gray-800 text-lg flex-1 min-w-0 pr-2 truncate">
+        <h3 className="font-semibold text-gray-800 dark:text-gray-100 text-lg flex-1 min-w-0 pr-2 truncate">
           {list.title}
         </h3>
         <div

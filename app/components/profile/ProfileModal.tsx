@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { updateProfile } from "@/app/actions/profile";
 import Avatar from "./Avatar";
+import { getDisplayName, getInitials } from "./displayName";
 import type { UserProfile } from "@/lib/profile";
 
 const NAME_MAX = 50;
@@ -61,6 +62,7 @@ export default function ProfileModal({
 }) {
   const [name, setName] = useState(profile.name ?? "");
   const [bio, setBio] = useState(profile.bio ?? "");
+  const [showInitials, setShowInitials] = useState(profile.showInitials);
   const [avatarBlob, setAvatarBlob] = useState<Blob | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(profile.avatarUrl);
   const [removeAvatar, setRemoveAvatar] = useState(false);
@@ -139,6 +141,10 @@ export default function ProfileModal({
     const form = new FormData();
     form.append("name", name);
     form.append("bio", bio);
+    // Solo si cambia, como el avatar
+    if (showInitials !== profile.showInitials) {
+      form.append("showInitials", showInitials ? "1" : "0");
+    }
     if (avatarBlob) {
       form.append("avatar", avatarBlob, avatarBlob.type === "image/webp" ? "avatar.webp" : "avatar.jpg");
     } else if (removeAvatar) {
@@ -175,9 +181,9 @@ export default function ProfileModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="profile-modal-title"
-        className="profile-modal__card relative w-full max-w-md max-h-[calc(100svh-2rem)] overflow-y-auto rounded-2xl bg-white/90 backdrop-blur-lg shadow-2xl border border-white/60 p-6"
+        className="profile-modal__card relative w-full max-w-md max-h-[calc(100svh-2rem)] overflow-y-auto rounded-2xl bg-white/90 dark:bg-gray-900/90 backdrop-blur-lg shadow-2xl border border-white/60 dark:border-white/10 p-6"
       >
-        <h2 id="profile-modal-title" className="text-xl font-semibold text-gray-800 mb-5">
+        <h2 id="profile-modal-title" className="text-xl font-semibold text-gray-800 dark:text-gray-100 mb-5">
           Editar perfil
         </h2>
 
@@ -216,7 +222,7 @@ export default function ProfileModal({
                 type="button"
                 onClick={handleRemoveAvatar}
                 disabled={busy}
-                className="text-xs font-medium text-gray-500 hover:text-red-600 transition-colors cursor-pointer disabled:opacity-50"
+                className="text-xs font-medium text-gray-500 hover:text-red-600 dark:text-gray-400 dark:hover:text-red-400 transition-colors cursor-pointer disabled:opacity-50"
               >
                 Quitar foto
               </button>
@@ -228,7 +234,7 @@ export default function ProfileModal({
         {/* Campos */}
         <div className="flex flex-col gap-4">
           <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium text-gray-700">Nombre</span>
+            <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Nombre</span>
             <input
               ref={nameInputRef}
               type="text"
@@ -237,14 +243,31 @@ export default function ProfileModal({
               maxLength={NAME_MAX}
               placeholder="Tu nombre"
               autoComplete="name"
-              className="px-4 py-2.5 text-base border border-gray-300 rounded-lg bg-white/80 text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="px-4 py-2.5 text-base border border-gray-300 rounded-lg bg-white/80 text-gray-800 dark:border-white/15 dark:bg-white/5 dark:text-gray-100 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
             />
           </label>
 
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showInitials}
+              onChange={(e) => setShowInitials(e.target.checked)}
+              className="mt-0.5 size-4 shrink-0 accent-gray-600 dark:accent-blue-500 cursor-pointer"
+            />
+            <span className="flex flex-col gap-0.5 min-w-0">
+              <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                Mostrar solo mis iniciales
+              </span>
+              <span className="text-xs text-gray-500 dark:text-gray-400 break-words">
+                En la barra lateral aparecerá «{getInitials(getDisplayName(name, profile.email))}» en lugar de tu nombre.
+              </span>
+            </span>
+          </label>
+
           <label className="flex flex-col gap-1.5">
-            <span className="flex items-baseline justify-between text-sm font-medium text-gray-700">
+            <span className="flex items-baseline justify-between text-sm font-medium text-gray-700 dark:text-gray-300">
               Bio
-              <span className={`text-xs font-normal ${bio.length >= BIO_MAX ? "text-red-500" : "text-gray-400"}`}>
+              <span className={`text-xs font-normal ${bio.length >= BIO_MAX ? "text-red-500 dark:text-red-400" : "text-gray-400"}`}>
                 {bio.length}/{BIO_MAX}
               </span>
             </span>
@@ -254,19 +277,19 @@ export default function ProfileModal({
               maxLength={BIO_MAX}
               rows={3}
               placeholder="Cuéntanos algo sobre ti"
-              className="px-4 py-2.5 text-base border border-gray-300 rounded-lg bg-white/80 text-gray-800 placeholder-gray-400 resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="px-4 py-2.5 text-base border border-gray-300 rounded-lg bg-white/80 text-gray-800 dark:border-white/15 dark:bg-white/5 dark:text-gray-100 placeholder-gray-400 resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
             />
           </label>
 
           <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium text-gray-700">Email</span>
+            <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Email</span>
             <div className="relative">
               <input
                 type="email"
                 value={profile.email}
                 readOnly
                 aria-readonly="true"
-                className="w-full pl-4 pr-10 py-2.5 text-base border border-gray-200 rounded-lg bg-gray-100/80 text-gray-500 cursor-not-allowed focus:outline-none"
+                className="w-full pl-4 pr-10 py-2.5 text-base border border-gray-200 rounded-lg bg-gray-100/80 text-gray-500 dark:border-white/10 dark:bg-white/[0.03] dark:text-gray-400 cursor-not-allowed focus:outline-none"
               />
               <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="5" y="11" width="14" height="10" rx="2" />
@@ -277,14 +300,14 @@ export default function ProfileModal({
           </label>
         </div>
 
-        {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
+        {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
 
         <div className="flex justify-end gap-2 mt-6">
           <button
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="px-4 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-800/10 transition-colors cursor-pointer disabled:opacity-50"
+            className="px-4 py-2 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-800/10 dark:hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-50"
           >
             Cancelar
           </button>

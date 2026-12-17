@@ -269,7 +269,7 @@ export default function NavSearch({
         aria-activedescendant={activeId}
         autoComplete="off"
         spellCheck={false}
-        className="nav-search-input w-full h-9 pl-9 pr-9 rounded-full text-sm text-white placeholder-white/60 bg-white/10 border border-white/20 backdrop-blur-sm transition-colors focus:outline-none focus:bg-white/20 focus:border-white/40"
+        className="nav-search-input w-full h-9 pl-9 pr-9 rounded-full text-sm text-white placeholder-white/60 dark:placeholder-white/90 bg-white/10 dark:bg-black/20 border border-white/20 backdrop-blur-sm transition-colors focus:outline-none focus:bg-white/20 dark:focus:bg-black/30 focus:border-white/40"
       />
       {query ? (
         <button
@@ -295,7 +295,7 @@ export default function NavSearch({
         createPortal(
           <div
             ref={dropdownRef}
-            className="nav-search-dropdown fixed z-9999 rounded-xl bg-white/85 backdrop-blur-lg border border-white/60 shadow-xl shadow-black/15 overflow-hidden"
+            className="nav-search-dropdown fixed z-9999 rounded-xl bg-white/85 dark:bg-gray-900/90 backdrop-blur-lg border border-white/60 dark:border-white/10 shadow-xl shadow-black/15 overflow-hidden"
             style={{ top: position.top, left: position.left, width: position.width }}
           >
             <div className="px-3 pt-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-400" aria-live="polite">
@@ -315,24 +315,24 @@ export default function NavSearch({
                     onMouseDown={(e) => e.preventDefault()} // no perder el foco del input
                     onClick={() => select(item)}
                     className={`px-3 py-2 rounded-lg cursor-pointer transition-colors ${
-                      i === current ? "bg-gray-800/[0.07]" : ""
+                      i === current ? "bg-gray-800/[0.07] dark:bg-white/10" : ""
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span title={KIND_LABEL[item.kind]}>
                         <KindIcon kind={item.kind} />
                       </span>
-                      <span className={`flex-1 text-sm font-medium truncate ${item.done ? "text-gray-500 line-through" : "text-gray-800"}`}>
+                      <span className={`flex-1 text-sm font-medium truncate ${item.done ? "text-gray-500 dark:text-gray-400 line-through" : "text-gray-800 dark:text-gray-100"}`}>
                         {item.inTitle ? highlight(item.title, normalizedQuery) : item.title}
                       </span>
                       {item.badge && (
-                        <span className="shrink-0 max-w-[40%] truncate text-[11px] font-medium text-gray-500 bg-gray-800/[0.06] rounded-full px-2 py-0.5">
+                        <span className="shrink-0 max-w-[40%] truncate text-[11px] font-medium text-gray-500 bg-gray-800/[0.06] dark:text-gray-300 dark:bg-white/10 rounded-full px-2 py-0.5">
                           {item.badge}
                         </span>
                       )}
                     </div>
                     {!item.inTitle && item.description && (
-                      <div className="text-xs text-gray-500 mt-0.5 pl-6.5 truncate">
+                      <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 pl-6.5 truncate">
                         {highlight(snippet(item.description, normalizedQuery), normalizedQuery)}
                       </div>
                     )}
@@ -341,7 +341,7 @@ export default function NavSearch({
               </ul>
             )}
             {total === 0 && (
-              <p className="px-3 pb-3 text-sm text-gray-500">
+              <p className="px-3 pb-3 text-sm text-gray-500 dark:text-gray-400">
                 Nada coincide con «{deferredQuery.trim()}».
               </p>
             )}

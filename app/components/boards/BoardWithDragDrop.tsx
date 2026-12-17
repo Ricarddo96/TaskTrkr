@@ -1,6 +1,7 @@
 "use client";
 import {
   DndContext,
+  DragCancelEvent,
   DragEndEvent,
   DragStartEvent,
   DragOverlay,
@@ -15,8 +16,10 @@ import { reorderCard } from "@/app/actions/cards";
 import { reorderList } from "@/app/actions/lists";
 import DroppableBoard from "./DroppableBoard";
 import { useEffect, useMemo, useRef, useState, useId } from "react";
+import { useRouter } from "next/navigation";
 import { BoardActions, BoardActionsContext } from "./BoardActionsContext";
 import { useBoardSearch } from "./BoardSearchContext";
+import { useRefreshOnLeave } from "./useRefreshOnLeave";
 import type { ActionResult } from "@/lib/actionResult";
 
 /** Lanza si la acción falló, para que el .catch() haga el rollback optimista. */
@@ -39,6 +42,33 @@ export interface BoardWithDragDropProps {
       }>;
     }>;
   };
+}
+
+type BoardData = BoardWithDragDropProps["board"];
+type CardPosition = { listId: string; index: number };
+
+function findCard(board: BoardData, cardId: string): CardPosition | null {
+  for (const list of board.lists) {
+    const index = list.cards.findIndex((c) => c.id === cardId);
+    if (index !== -1) return { listId: list.id, index };
+  }
+  return null;
+}
+
+/** Deja la tarjeta en esa posición, esté donde esté ahora. */
+function placeCard(board: BoardData, cardId: string, to: CardPosition): BoardData {
+  const from = findCard(board, cardId);
+  if (!from || (from.listId === to.listId && from.index === to.index)) return board;
+  if (!board.lists.some((l) => l.id === to.listId)) return board;
+
+  const card = board.lists.find((l) => l.id === from.listId)!.cards[from.index];
+  const lists = board.lists.map((list) => {
+    if (list.id !== from.listId && list.id !== to.listId) return list;
+    const cards = list.cards.filter((c) => c.id !== cardId);
+    if (list.id === to.listId) cards.splice(to.index, 0, card);
+    return { ...list, cards };
+  });
+  return { ...board, lists };
 }
 
 // Función de detección de colisión fuera del componente
@@ -67,7 +97,30 @@ const customCollisionDetection = (
       ),
     };
     const pointerHits = pointerWithin(filteredArgs);
-    return pointerHits.length > 0 ? pointerHits : closestCenter(filteredArgs);
+    const pointer = args.pointerCoordinates;
+    if (!pointer || pointerHits.length === 0) return closestCenter(filteredArgs);
+
+    const containers = filteredArgs.droppableContainers;
+    const hits = pointerHits.map((hit) => containers.find((c) => c.id === hit.id));
+    const cardHit = hits.findIndex((c) => c?.data.current?.type === "Card");
+    if (cardHit !== -1) return [pointerHits[cardHit]];
+
+    // El puntero está en un hueco de la lista. Sin esto, soltar entre dos tarjetas la mandaría al final.
+    const listId = hits[0]?.data.current?.listId;
+    const cards = containers.filter(
+      (c) => c.data.current?.type === "Card" && c.data.current?.listId === listId
+    );
+    const lastBottom = Math.max(...cards.map((c) => args.droppableRects.get(c.id)?.bottom ?? -Infinity));
+    // Bajo la última tarjeta de otra lista: se añade al final
+    const appends = pointer.y > lastBottom && args.active.data.current?.listId !== listId;
+    if (cards.length === 0 || appends) return pointerHits;
+
+    const { x, y } = pointer;
+    return closestCenter({
+      ...filteredArgs,
+      droppableContainers: cards,
+      collisionRect: { top: y, bottom: y, left: x, right: x, width: 0, height: 0 },
+    });
   }
 
   return closestCenter(args);
@@ -83,17 +136,22 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
     })
   );
 
-  type BoardData = BoardWithDragDropProps["board"];
-
+  const router = useRouter();
   const [boardData, setBoardData] = useState<BoardData>(board);
   const [activeListId, setActiveListId] = useState<string | null>(null);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
 
   const lastCardMoveOpIdRef = useRef(0);
+  // Posición al empezar el arrastre. No sirve `active.data`: handleDragOver cambia la tarjeta
+  // de lista y, al soltar, su listId ya es el de destino.
+  const dragOriginRef = useRef<CardPosition | null>(null);
 
   useEffect(() => {
     setBoardData(board);
   }, [board]);
+
+  // reorderCard no revalida (ver app/actions/cards.ts)
+  const trackChange = useRefreshOnLeave();
 
   // Publica el estado vivo del tablero para el buscador del Navbar
   const boardSearch = useBoardSearch();
@@ -132,88 +190,42 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
 
   const handleCardDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    if (!over) return;
-
     const cardId = active.id as string;
-    const overId = over.id as string;
-    const sourceListId = active.data.current?.listId;
-    const targetListId = over.data.current?.listId || (over.id as string);
+    const origin = dragOriginRef.current;
+    dragOriginRef.current = null;
 
-    if (!sourceListId || !targetListId) return;
-    if (cardId === overId && sourceListId === targetListId) return;
+    const current = findCard(boardData, cardId);
+    if (!origin || !current) return;
 
-    // Encontrar la card en el estado actual (ya actualizado por handleDragOver si cambió de lista)
-    const targetList = boardData.lists.find((list) => list.id === targetListId);
-    if (!targetList) return;
-
-    // Calcular el índice final de la card en la lista de destino
-    const finalIndex = targetList.cards.findIndex((c) => c.id === cardId);
-
-    // Si cambió de lista, handleDragOver ya actualizó el estado
-    // Solo necesitamos persistir al servidor
-    if (sourceListId !== targetListId) {
-      // Guardar snapshot para rollback
-      const opId = ++lastCardMoveOpIdRef.current;
-      const snapshot = boardData;
-
-      // Solo persistir al servidor (el estado ya fue actualizado por handleDragOver)
-      reorderCard(cardId, targetListId, finalIndex).then(throwIfFailed).catch((error) => {
-        console.error("Error al mover la tarjeta:", error);
-        if (lastCardMoveOpIdRef.current === opId) {
-          setBoardData(snapshot);
-        }
-      });
-      return;
+    // Sin destino vuelve al origen; sobre sí misma se queda donde la dejó handleDragOver
+    let destination = over ? current : origin;
+    if (over && over.id !== cardId) {
+      const targetList = boardData.lists.find((list) => list.id === over.data.current?.listId);
+      if (targetList) {
+        // La card toma la posición de aquella sobre la que se suelta (misma semántica que arrayMove).
+        // Si no se suelta sobre ninguna, va al final.
+        const overIndex = targetList.cards.findIndex((c) => c.id === over.id);
+        const end = targetList.cards.length - (targetList.id === current.listId ? 1 : 0);
+        destination = { listId: targetList.id, index: overIndex !== -1 ? overIndex : end };
+      }
     }
 
-    // Si es dentro de la misma lista, calcular el índice y actualizar
-    const sourceList = boardData.lists.find((list) => list.id === sourceListId);
-    if (!sourceList) return;
+    setBoardData((prev) => placeCard(prev, cardId, destination));
+    // Se compara con el origen, no con la posición actual, que handleDragOver ya cambió
+    if (destination.listId === origin.listId && destination.index === origin.index) return;
 
-    // Índices en la lista ORIGINAL (sin quitar la card arrastrada).
-    // La card toma exactamente la posición de la card sobre la que se suelta
-    // (misma semántica que arrayMove y que reorderCard en el servidor).
-    const oldIndex = sourceList.cards.findIndex((c) => c.id === cardId);
-    const overCardIndex = sourceList.cards.findIndex((c) => c.id === overId);
-
-    const newIndex =
-      overCardIndex !== -1 ? overCardIndex : sourceList.cards.length - 1;
-
-    if (oldIndex === -1 || oldIndex === newIndex) return;
-
-    // Guardar snapshot para rollback
     const opId = ++lastCardMoveOpIdRef.current;
-    const snapshot = boardData;
-
-    // Actualización optimista del estado para reordenamiento dentro de la misma lista
-    setBoardData((prev) => {
-      const lists = prev.lists.map((list) => {
-        if (list.id === sourceListId) {
-          const cardToMove = list.cards.find((c) => c.id === cardId)!;
-          const cardsWithout = list.cards.filter((c) => c.id !== cardId);
-
-          return {
-            ...list,
-            cards: [
-              ...cardsWithout.slice(0, newIndex),
-              cardToMove,
-              ...cardsWithout.slice(newIndex),
-            ],
-          };
+    trackChange(reorderCard(cardId, destination.listId, destination.index))
+      .then(throwIfFailed)
+      .catch((error) => {
+        console.error("Error al mover la tarjeta:", error);
+        if (lastCardMoveOpIdRef.current === opId) {
+          setBoardData((prev) => placeCard(prev, cardId, origin));
+        } else {
+          // Hay movimientos posteriores: la posición de origen ya no vale, manda el servidor
+          router.refresh();
         }
-        return list;
       });
-
-      return { ...prev, lists };
-    });
-
-    // Persistir en servidor
-    reorderCard(cardId, targetListId, newIndex).then(throwIfFailed).catch((error) => {
-      console.error("Error al mover la tarjeta:", error);
-      if (lastCardMoveOpIdRef.current === opId) {
-        setBoardData(snapshot);
-      }
-    });
   };
 
   const handleListDragEnd = (event: DragEndEvent) => {
@@ -258,8 +270,19 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
       setActiveListId(event.active.id as string);
     }
     if (event.active.data.current?.type === "Card") {
-      setActiveCardId(event.active.id as string);
+      const cardId = event.active.id as string;
+      dragOriginRef.current = findCard(boardData, cardId);
+      setActiveCardId(cardId);
     }
+  };
+
+  // Escape o gesto interrumpido: deshace lo que haya movido handleDragOver
+  const handleDragCancel = ({ active }: DragCancelEvent) => {
+    const origin = dragOriginRef.current;
+    if (origin) setBoardData((prev) => placeCard(prev, active.id as string, origin));
+    dragOriginRef.current = null;
+    setActiveListId(null);
+    setActiveCardId(null);
   };
 
   const handleDragOver = (event: DragOverEvent) => {
@@ -369,13 +392,14 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
+      onDragCancel={handleDragCancel}
     >
       <DroppableBoard board={boardData} />
       <DragOverlay dropAnimation={null}>
         {activeList && (
-          <div className="w-[300px] min-w-[300px] bg-white/70 backdrop-blur-lg rounded-lg shadow-2xl flex flex-col rotate-1 opacity-95">
-            <div className="flex justify-between items-center p-4 pb-3 border-b border-gray-200 select-none">
-              <h3 className="font-semibold text-gray-800 text-lg flex-1 pr-2">
+          <div className="w-[300px] min-w-[300px] bg-white/70 dark:bg-gray-900/70 backdrop-blur-lg rounded-lg shadow-2xl flex flex-col rotate-1 opacity-95">
+            <div className="flex justify-between items-center p-4 pb-3 border-b border-gray-200 dark:border-white/10 select-none">
+              <h3 className="font-semibold text-gray-800 dark:text-gray-100 text-lg flex-1 pr-2">
                 {activeList.title}
               </h3>
             </div>
@@ -389,9 +413,9 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
                   {activeList.cards.slice(0, 3).map((card) => (
                     <li
                       key={card.id}
-                      className="bg-gray-100/50 px-3 py-2 rounded shadow-sm min-w-0 overflow-hidden"
+                      className="bg-gray-100/50 dark:bg-gray-700/50 px-3 py-2 rounded shadow-sm min-w-0 overflow-hidden"
                     >
-                      <div className="font-medium text-gray-800 truncate">
+                      <div className="font-medium text-gray-800 dark:text-gray-100 truncate">
                         {card.title}
                       </div>
                     </li>
@@ -407,10 +431,10 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
           </div>
         )}
         {activeCard && (
-          <div className="bg-white/80 backdrop-blur-sm px-3 py-2 rounded shadow-2xl rotate-2 opacity-95 min-w-[280px] max-w-[280px] cursor-grabbing overflow-hidden">
-            <div className="font-medium text-gray-800 truncate">{activeCard.title}</div>
+          <div className="bg-white/80 dark:bg-gray-800/90 backdrop-blur-sm px-3 py-2 rounded shadow-2xl rotate-2 opacity-95 min-w-[280px] max-w-[280px] cursor-grabbing overflow-hidden">
+            <div className="font-medium text-gray-800 dark:text-gray-100 truncate">{activeCard.title}</div>
             {activeCard.description && (
-              <div className="text-sm text-gray-600 mt-1 truncate">
+              <div className="text-sm text-gray-600 dark:text-gray-300 mt-1 truncate">
                 {activeCard.description}
               </div>
             )}

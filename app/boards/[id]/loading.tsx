@@ -5,10 +5,12 @@ const CARDS_PER_LIST = [3, 2, 4];
 /** Esqueleto de un tablero. Fondo neutro: la imagen depende del tablero y aún no se conoce. */
 export default function BoardLoading() {
   return (
-    <div className="min-h-svh relative bg-gray-700">
+    <div className="min-h-svh relative bg-gray-700 dark:bg-gray-900">
       <div className="fixed top-0 left-0 right-0 z-20 w-full">
         <Navbar />
       </div>
+      {/* Mismo margen que BoardsLayout con la barra lateral cerrada */}
+      <main className="md:ml-12">
       <div className="container mx-auto px-6 py-23">
         <p role="status" className="sr-only">Cargando tablero…</p>
         <div className="motion-safe:animate-pulse" aria-hidden>
@@ -25,6 +27,7 @@ export default function BoardLoading() {
           </div>
         </div>
       </div>
+      </main>
     </div>
   );
 }

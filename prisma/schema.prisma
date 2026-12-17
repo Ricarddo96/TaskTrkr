@@ -17,6 +17,8 @@ model User {
   name      String?
   password  String
   bio       String?
+  // Mostrar solo las iniciales, y no el nombre, en la barra lateral
+  showInitials Boolean @default(false)
   // Avatar guardado en BD (ya redimensionado en el cliente a 256x256)
   avatar          Bytes?
   avatarType      String?
@@ -32,6 +34,8 @@ model Board {
   title     String
   ownerId   String
   order     Int      @default(0)
+  // Archivo de public/img/boards_bg elegido por el usuario; null = automático según el id
+  background String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

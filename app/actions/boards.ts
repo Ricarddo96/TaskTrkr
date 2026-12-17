@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { ActionError, requireText, runAction, type ActionResult } from "@/lib/actionResult";
 import { requireSession } from "@/lib/authUser";
+import { getBoardBackgrounds } from "@/lib/boardBackgrounds";
 import { requireOwnedBoard } from "@/lib/ownership";
 import { prisma } from "@/lib/prisma";
 
@@ -33,6 +34,24 @@ export async function updateBoard(boardId: string, title: string): Promise<Actio
     const board = await requireOwnedBoard(boardId);
     await prisma.board.update({ where: { id: board.id }, data: { title: cleanTitle } });
     revalidatePath("/boards");
+  });
+}
+
+/**
+ * Solo acepta archivos de la carpeta de fondos.
+ *
+ * No revalida: la UI ya es optimista, y una respuesta con datos del servidor podría
+ * pisar una tarjeta arrastrada mientras esta acción estaba en curso.
+ */
+export async function updateBoardBackground(
+  boardId: string,
+  background: string
+): Promise<ActionResult> {
+  return runAction("Error al cambiar el fondo", async () => {
+    const board = await requireOwnedBoard(boardId);
+    const available = await getBoardBackgrounds();
+    if (!available.includes(background)) throw new ActionError("Fondo no válido");
+    await prisma.board.update({ where: { id: board.id }, data: { background } });
   });
 }
 

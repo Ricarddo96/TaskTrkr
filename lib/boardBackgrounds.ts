@@ -24,3 +24,11 @@ export function pickBackground(id: string, backgrounds: string[]): string | null
   return backgrounds[index];
 }
 
+/** El fondo elegido por el usuario o, si no hay (o ya no existe el archivo), el automático. */
+export function resolveBackground(
+  board: { id: string; background: string | null },
+  backgrounds: string[]
+): string | null {
+  return backgrounds.find((bg) => bg === board.background) ?? pickBackground(board.id, backgrounds);
+}
+

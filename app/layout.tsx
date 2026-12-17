@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import ThemeScript from "./components/theme/ThemeScript";
 import "./globals.css";
 
 const figtree = localFont({
@@ -41,7 +42,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    // suppressHydrationWarning: ThemeScript añade data-theme antes de hidratar
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <ThemeScript />
+      </head>
       <body
         className={`${figtree.variable} antialiased`}
         style={{ fontFamily: 'var(--font-figtree), system-ui, sans-serif' }}

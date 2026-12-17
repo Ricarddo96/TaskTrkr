@@ -5,7 +5,7 @@ import type { ActionResult } from "@/lib/actionResult";
 import Navbar from "../Navbar";
 
 const inputClass =
-  "px-4 py-3 text-base border border-gray-300 rounded-lg text-gray-800 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500";
+  "px-4 py-3 text-base border border-gray-300 rounded-lg text-gray-800 placeholder-gray-500 dark:border-white/25 dark:text-gray-100 dark:placeholder-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500";
 
 interface AuthFormProps {
   title: string;
@@ -66,7 +66,7 @@ export default function AuthForm({
         <source src="/videos/background_loop_perfecto_240f.webm" type="video/webm" />
       </video>
       {/* Overlay oscuro para mejorar legibilidad */}
-      <div className="fixed top-0 left-0 w-screen h-lvh bg-black/12 -z-10" />
+      <div className="fixed top-0 left-0 w-screen h-lvh bg-black/12 dark:bg-black/60 -z-10" />
 
       {/* Navbar fija en la parte superior */}
       <div className="fixed top-0 left-0 right-0 z-20 w-full">
@@ -102,7 +102,7 @@ export default function AuthForm({
           </button>
         </form>
         {error && (
-          <p role="alert" className="mt-4 text-center text-sm text-red-500">
+          <p role="alert" className="mt-4 text-center text-sm text-red-500 dark:text-red-200">
             {error}
           </p>
         )}

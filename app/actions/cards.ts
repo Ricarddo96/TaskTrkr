@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { ActionError, requireText, runAction, type ActionResult } from "@/lib/actionResult";
 import { requireOwnedCard, requireOwnedList } from "@/lib/ownership";
+import { CARD_ORDER } from "@/lib/cardOrder";
 import { prisma } from "@/lib/prisma";
 import { restoreListInTx } from "@/lib/restoreList";
 
@@ -74,34 +75,35 @@ export async function reorderCard(
     ]);
 
     await prisma.$transaction(async (tx) => {
-      if (card.listId !== targetList.id) {
-        // A. Hueco en la lista origen: Restar 1 a las que estaban por debajo
+      // Dos movimientos a la vez en el mismo tablero se pisarían las posiciones
+      await tx.$queryRaw`SELECT id FROM "Board" WHERE id = ${targetList.boardId} FOR NO KEY UPDATE`;
+      const { listId, order } = await tx.card.findUniqueOrThrow({ where: { id: card.id } });
+
+      if (listId !== targetList.id) {
+        // Hueco en la lista origen: restar 1 a las que estaban por debajo
         await tx.card.updateMany({
-          where: { listId: card.listId, archived: false, order: { gt: card.order } },
+          where: { listId, archived: false, order: { gt: order } },
           data: { order: { decrement: 1 } },
         });
-        // B. Espacio en lista destino: Sumar 1 a las que están por debajo del nuevo índice
-        await tx.card.updateMany({
-          where: { listId: targetList.id, archived: false, order: { gte: newIndex } },
-          data: { order: { increment: 1 } },
-        });
-      } else if (card.order < newIndex) {
-        // C. Mover dentro de la misma lista (Lógica de desplazamiento)
-        await tx.card.updateMany({
-          where: { listId: card.listId, archived: false, order: { gt: card.order, lte: newIndex } },
-          data: { order: { decrement: 1 } },
-        });
-      } else if (card.order > newIndex) {
-        await tx.card.updateMany({
-          where: { listId: card.listId, archived: false, order: { gte: newIndex, lt: card.order } },
-          data: { order: { increment: 1 } },
-        });
+        await tx.card.update({ where: { id: card.id }, data: { listId: targetList.id } });
       }
-      // Finalmente, mover la tarjeta a su sitio
-      await tx.card.update({
-        where: { id: card.id },
-        data: { listId: targetList.id, order: newIndex },
+
+      // newIndex es una posición en pantalla, no un valor de `order`: borrar tarjetas deja huecos.
+      // Se inserta por posición y se renumera la lista de destino.
+      const others = await tx.card.findMany({
+        where: { listId: targetList.id, archived: false, id: { not: card.id } },
+        orderBy: CARD_ORDER,
+        select: { id: true },
       });
+      const ids = others.map((c) => c.id);
+      ids.splice(newIndex, 0, card.id);
+
+      // En una sola consulta, para no agotar el tiempo de la transacción en listas largas
+      await tx.$executeRaw`
+        UPDATE "Card" AS c
+        SET "order" = v.position - 1, "updatedAt" = NOW() AT TIME ZONE 'UTC'
+        FROM unnest(${ids}::text[]) WITH ORDINALITY AS v(id, position)
+        WHERE c.id = v.id AND c."order" <> v.position - 1`;
     });
   });
 }

@@ -4,12 +4,13 @@ import type { Prisma } from "@prisma/client";
 import { ActionError, runAction, type ActionResult } from "@/lib/actionResult";
 import { requireSession } from "@/lib/authUser";
 import { prisma } from "@/lib/prisma";
-import { PROFILE_LIMITS, sniffImageType, toProfile, type UserProfile } from "@/lib/profile";
+import { PROFILE_LIMITS, PROFILE_OMIT, sniffImageType, toProfile, type UserProfile } from "@/lib/profile";
 
 /**
  * Campos del FormData:
  *  - name:         string (opcional, vacío = sin nombre)
  *  - bio:          string (opcional, vacío = sin bio)
+ *  - showInitials: "1" | "0" (opcional, solo iniciales en la barra lateral)
  *  - avatar:       File   (opcional, imagen ya redimensionada en el cliente)
  *  - removeAvatar: "1"    (opcional, vuelve al avatar genérico)
  * El email NO se puede modificar desde aquí.
@@ -37,6 +38,12 @@ export async function updateProfile(form: FormData): Promise<ActionResult<UserPr
       data.bio = trimmed || null;
     }
 
+    const showInitials = form.get("showInitials");
+    if (showInitials !== null) {
+      if (showInitials !== "1" && showInitials !== "0") throw new ActionError("Datos inválidos");
+      data.showInitials = showInitials === "1";
+    }
+
     const avatar = form.get("avatar");
     if (avatar instanceof File && avatar.size > 0) {
       if (avatar.size > PROFILE_LIMITS.avatarBytes) {
@@ -59,7 +66,7 @@ export async function updateProfile(form: FormData): Promise<ActionResult<UserPr
     const user = await prisma.user.update({
       where: { id: userId },
       data,
-      select: { name: true, email: true, bio: true, avatarUpdatedAt: true },
+      omit: PROFILE_OMIT,
     });
     revalidatePath("/boards");
     return toProfile(user);

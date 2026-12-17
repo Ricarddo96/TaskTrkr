@@ -7,11 +7,19 @@ export const PROFILE_LIMITS = {
   avatarBytes: 512 * 1024,
 } as const;
 
+/**
+ * Lo que no se lee al cargar el perfil. El resto tampoco llega entero al cliente:
+ * `toProfile` copia solo los campos de UserProfile.
+ */
+export const PROFILE_OMIT = { password: true, avatar: true } as const;
+
 /** Datos del perfil que se pueden enviar al cliente (nunca la contraseña ni los bytes del avatar) */
 export interface UserProfile {
   name: string | null;
   email: string;
   bio: string | null;
+  /** La barra lateral muestra las iniciales en lugar del nombre */
+  showInitials: boolean;
   /** URL versionada del avatar, o null si el usuario no ha subido ninguno */
   avatarUrl: string | null;
 }
@@ -19,7 +27,7 @@ export interface UserProfile {
 export async function getUserProfile(userId: string): Promise<UserProfile | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { name: true, email: true, bio: true, avatarUpdatedAt: true },
+    omit: PROFILE_OMIT,
   });
   if (!user) return null;
   return toProfile(user);
@@ -29,12 +37,14 @@ export function toProfile(user: {
   name: string | null;
   email: string;
   bio: string | null;
+  showInitials: boolean;
   avatarUpdatedAt: Date | null;
 }): UserProfile {
   return {
     name: user.name,
     email: user.email,
     bio: user.bio,
+    showInitials: Boolean(user.showInitials),
     // ?v= rompe la caché del navegador cada vez que cambia el avatar
     avatarUrl: user.avatarUpdatedAt
       ? `/api/profile/avatar?v=${user.avatarUpdatedAt.getTime()}`

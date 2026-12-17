@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* `dark:` sigue al tema elegido (data-theme en <html>), no solo al del sistema */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* `glass:` panel con desenfoque activado. Declarada después de `dark:` para imponerse a ella */
+@custom-variant glass (&:where([data-glass="true"], [data-glass="true"] *));
+
 :root {
   --background: #ffffff;
   --foreground: #171717;
@@ -12,11 +17,10 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root[data-theme="dark"] {
+  --background: #0a0a0a;
+  --foreground: #ededed;
+  color-scheme: dark;
 }
 
 body {
@@ -89,6 +93,16 @@ li:hover .card-check,
   border-color: #4b5563;
 }
 .card-check[data-checked="true"] svg { stroke-dashoffset: 0; }
+
+[data-theme="dark"] .card-check {
+  border-color: rgba(209, 213, 219, 0.55);
+  background: rgba(255, 255, 255, 0.08);
+}
+[data-theme="dark"] .card-check:hover { border-color: rgba(243, 244, 246, 0.9); }
+[data-theme="dark"] .card-check[data-checked="true"] {
+  background: #6b7280;
+  border-color: #9ca3af;
+}
 
 .card-archive-reveal {
   display: grid;

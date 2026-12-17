@@ -77,7 +77,7 @@ export default function CardMenu({
       )}
 
       {error && (
-        <div className="absolute right-0 top-full mt-1 bg-red-50 border border-red-200 rounded-md p-2 text-red-600 text-xs z-50 whitespace-nowrap">
+        <div className="absolute right-0 top-full mt-1 bg-red-50 border border-red-200 dark:bg-red-950 dark:border-red-900 rounded-md p-2 text-red-600 dark:text-red-300 text-xs z-50 whitespace-nowrap">
           {error}
         </div>
       )}

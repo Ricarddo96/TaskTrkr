@@ -1,17 +1,28 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useSidebar } from "../contexts/SidebarContext";
 import Avatar from "./profile/Avatar";
+import ThemeToggle from "./theme/ThemeToggle";
+import { getDisplayName, getInitials } from "./profile/displayName";
 import ProfileModal from "./profile/ProfileModal";
 import type { UserProfile } from "@/lib/profile";
 
-export default function Sidebar({ profile }: { profile: UserProfile }) {
+export default function Sidebar({
+  profile,
+  children,
+}: {
+  profile: UserProfile;
+  /** Opciones propias de la página */
+  children?: ReactNode;
+}) {
   const { isCollapsed, toggleSidebar } = useSidebar();
   const [editing, setEditing] = useState(false);
   // Último perfil guardado: se muestra al instante mientras llegan los datos revalidados del servidor
   const [saved, setSaved] = useState<UserProfile | null>(null);
   const current = saved ?? profile;
-  const displayName = current.name || current.email.split("@")[0];
+  const fullName = getDisplayName(current.name, current.email);
+  // También en el title y el alt: con iniciales, el nombre no debe asomar al pasar el ratón
+  const displayName = current.showInitials ? getInitials(fullName) : fullName;
 
   return (
     <>
@@ -35,25 +46,32 @@ export default function Sidebar({ profile }: { profile: UserProfile }) {
         </svg>
       </button>
 
-      {/* Backdrop para móvil: empieza bajo el navbar (top-16) para no taparlo */}
+      {/* Backdrop para móvil: empieza bajo el navbar (76px en móvil) para no taparlo */}
       {!isCollapsed && (
         <div
-          className="fixed top-16 inset-x-0 bottom-0 z-20 bg-black/40 md:hidden"
+          className="fixed top-19 inset-x-0 bottom-0 z-20 bg-black/40 md:hidden"
           onClick={toggleSidebar}
           aria-hidden="true"
         />
       )}
 
       <aside
-        className={`fixed left-0 top-16 h-[calc(100dvh-4rem)] z-30 w-64 backdrop-blur-2xl shadow-lg transition-all duration-150 ease-in-out overflow-hidden ${
+        // Cerrado sigue en el DOM: `inert` lo saca del foco y de los lectores de pantalla
+        inert={isCollapsed}
+        className={`fixed left-0 top-19 md:top-17 bottom-0 z-30 w-64 md:pt-14 backdrop-blur-2xl dark:bg-gray-950/50 shadow-lg transition-all duration-150 ease-in-out overflow-hidden ${
           isCollapsed ? "-translate-x-full" : "translate-x-0"
         }`}
       >
-        <div className="p-4 px-4 space-y-4 text-white h-full flex flex-col">
+        <div className="p-4 px-4 space-y-4 text-white h-full flex flex-col overflow-y-auto">
           {/* Aquí puedes añadir el contenido de la sidebar */}
+          {children}
+
+          <div className="mt-auto shrink-0">
+            <ThemeToggle />
+          </div>
 
           {/* Perfil, anclado abajo */}
-          <div className="mt-auto pt-4 border-t border-white/15">
+          <div className="shrink-0 pt-4 border-t border-white/15">
             <div className="flex items-center gap-3 min-w-0">
               <Avatar src={current.avatarUrl} size={44} alt={`Avatar de ${displayName}`} />
               <div className="flex-1 min-w-0">
@@ -71,7 +89,6 @@ export default function Sidebar({ profile }: { profile: UserProfile }) {
             </div>
             <button
               onClick={() => setEditing(true)}
-              tabIndex={isCollapsed ? -1 : 0}
               className="mt-3 w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-white bg-white/10 hover:bg-white/20 border border-white/15 active:scale-97 transition-all cursor-pointer"
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

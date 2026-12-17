@@ -6,7 +6,7 @@ export default function PageBackground() {
       style={{ backgroundImage: "url(/img/preload/pr-boards-bg.webp)" }}
       aria-hidden
     >
-      <div className="absolute inset-0 bg-black/10" />
+      <div className="absolute inset-0 bg-black/10 dark:bg-black/60" />
     </div>
   );
 }

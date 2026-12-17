@@ -63,7 +63,7 @@ function BoardTileContent({ board, withMenu }: { board: BoardTileData; withMenu:
               draggable={false}
             />
           </div>
-          <div className="absolute inset-0 bg-linear-to-b from-black/30 to-black/50" aria-hidden />
+          <div className="absolute inset-0 bg-linear-to-b from-black/30 to-black/50 dark:from-black/50 dark:to-black/70" aria-hidden />
         </>
       )}
       <div className="flex-1" />

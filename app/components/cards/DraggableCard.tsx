@@ -93,7 +93,7 @@ function DraggableCard({
       style={style}
       {...attributes}
       {...listeners}
-      className="card-enter bg-gray-100/60 px-3 py-2 rounded shadow-sm hover:shadow-md transition-shadow cursor-pointer active:cursor-grabbing min-w-0"
+      className="card-enter bg-gray-100/60 dark:bg-gray-700/60 px-3 py-2 rounded shadow-sm hover:shadow-md transition-shadow cursor-pointer active:cursor-grabbing min-w-0"
       data-exiting={exiting ? "true" : "false"}
     >
       <div className="flex items-start min-w-0">
@@ -120,7 +120,7 @@ function DraggableCard({
         <div className="flex-1 min-w-0">
           <div
             className={`font-medium truncate transition-colors duration-300 ${
-              done ? "text-gray-500 line-through decoration-gray-400" : "text-gray-800"
+              done ? "text-gray-500 dark:text-gray-400 line-through decoration-gray-400" : "text-gray-800 dark:text-gray-100"
             }`}
           >
             {title}
@@ -128,7 +128,7 @@ function DraggableCard({
           {description && (
             <div
               className={`text-sm mt-1 truncate transition-colors duration-300 ${
-                done ? "text-gray-400" : "text-gray-600"
+                done ? "text-gray-400" : "text-gray-600 dark:text-gray-300"
               }`}
             >
               {description}
@@ -157,7 +157,7 @@ function DraggableCard({
               handleArchive();
             }}
             disabled={archiving}
-            className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-gray-600 bg-white/70 hover:bg-white hover:text-gray-900 shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-gray-600 bg-white/70 hover:bg-white hover:text-gray-900 dark:text-gray-200 dark:bg-white/10 dark:hover:bg-white/20 dark:hover:text-white shadow-sm transition-colors cursor-pointer disabled:opacity-50"
           >
             <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <rect x="3" y="4" width="18" height="4" rx="1" />

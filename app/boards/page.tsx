@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { requirePageSession } from "@/lib/authUser";
 import { prisma } from "@/lib/prisma";
 import BoardsLayout from "../components/boards/BoardsLayout";
-import { getBoardBackgrounds, pickBackground } from "@/lib/boardBackgrounds";
+import { getBoardBackgrounds, resolveBackground } from "@/lib/boardBackgrounds";
 import AddNewBoard from "../components/boards/AddNewBoard";
 import SortableBoardsGrid from "../components/boards/SortableBoardsGrid";
 import BoardsSearch from "../components/boards/BoardsSearch";
@@ -33,7 +33,7 @@ export default async function BoardsPage() {
     id: board.id,
     title: board.title,
     createdLabel: new Date(board.createdAt).toLocaleDateString(),
-    bg: pickBackground(board.id, backgrounds),
+    bg: resolveBackground(board, backgrounds),
   }));
 
   return (
@@ -55,7 +55,7 @@ export default async function BoardsPage() {
       </video>
 
       {/* Overlay oscuro para mejorar legibilidad */}
-      <div className="fixed top-0 left-0 w-screen h-lvh -z-10 bg-black/10" />
+      <div className="fixed top-0 left-0 w-screen h-lvh -z-10 bg-black/10 dark:bg-black/60" />
 
       <BoardsLayout profile={profile} search={<BoardsSearch boards={tiles} />}>
         <div className="container mx-auto px-4 md:px-8 lg:px-12 py-10">

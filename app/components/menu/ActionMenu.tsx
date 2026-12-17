@@ -177,8 +177,8 @@ export default function ActionMenu({
         ? "bg-white/25 text-white"
         : "text-white/80 hover:text-white hover:bg-white/20"
       : visible
-        ? "bg-gray-800/10 text-gray-900"
-        : "text-gray-600 hover:text-gray-800 hover:bg-gray-800/10";
+        ? "bg-gray-800/10 text-gray-900 dark:bg-white/15 dark:text-white"
+        : "text-gray-600 hover:text-gray-800 hover:bg-gray-800/10 dark:text-gray-300 dark:hover:text-white dark:hover:bg-white/10";
 
   const itemBase =
     "action-menu__item group w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none";
@@ -198,11 +198,11 @@ export default function ActionMenu({
         onTouchStart={stop}
         onClick={stop}
         onKeyDown={handleMenuKeyDown}
-        className="action-menu fixed z-9999 p-1.5 rounded-xl bg-white/85 backdrop-blur-lg border border-white/60 shadow-xl shadow-black/15"
+        className="action-menu fixed z-9999 p-1.5 rounded-xl bg-white/85 dark:bg-gray-900/90 backdrop-blur-lg border border-white/60 dark:border-white/10 shadow-xl shadow-black/15"
         style={{ top: position.top, left: position.left, width: MENU_WIDTH }}
       >
         {title && (
-          <div className="px-3 pt-1.5 pb-2 mb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 truncate border-b border-gray-200/70">
+          <div className="px-3 pt-1.5 pb-2 mb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 truncate border-b border-gray-200/70 dark:border-white/10">
             {title}
           </div>
         )}
@@ -211,7 +211,7 @@ export default function ActionMenu({
           const danger = item.variant === "danger";
           return (
             <div key={item.key}>
-              {item.separatorBefore && <div className="my-1 h-px bg-gray-200/70" role="separator" />}
+              {item.separatorBefore && <div className="my-1 h-px bg-gray-200/70 dark:bg-white/10" role="separator" />}
               <button
                 role="menuitem"
                 onClick={(e) => handleSelect(e, item)}
@@ -219,13 +219,13 @@ export default function ActionMenu({
                 style={{ animationDelay: `${40 * (index + 1)}ms` }}
                 className={`${itemBase} ${
                   danger
-                    ? "text-red-600 hover:bg-red-500/10 hover:text-red-700 focus-visible:bg-red-500/10"
-                    : "text-gray-700 hover:bg-gray-800/[0.06] hover:text-gray-900 focus-visible:bg-gray-800/[0.06]"
+                    ? "text-red-600 hover:bg-red-500/10 hover:text-red-700 focus-visible:bg-red-500/10 dark:text-red-400 dark:hover:text-red-300"
+                    : "text-gray-700 hover:bg-gray-800/[0.06] hover:text-gray-900 focus-visible:bg-gray-800/[0.06] dark:text-gray-200 dark:hover:bg-white/10 dark:hover:text-white dark:focus-visible:bg-white/10"
                 }`}
               >
                 <span
                   className={`w-4 h-4 shrink-0 transition-colors ${
-                    danger ? "text-red-500 group-hover:text-red-600" : "text-gray-500 group-hover:text-gray-800"
+                    danger ? "text-red-500 group-hover:text-red-600 dark:text-red-400 dark:group-hover:text-red-300" : "text-gray-500 group-hover:text-gray-800 dark:text-gray-400 dark:group-hover:text-white"
                   }`}
                 >
                   {item.icon}
