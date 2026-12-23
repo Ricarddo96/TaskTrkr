@@ -4,6 +4,7 @@ import { ActionError, requireText, runAction, type ActionResult } from "@/lib/ac
 import { createSession, deleteSession } from "@/lib/authUser";
 import { clearLoginAttempts, consumeLoginAttempt } from "@/lib/loginRateLimit";
 import { prisma } from "@/lib/prisma";
+import { consumeSignupAttempt } from "@/lib/signupRateLimit";
 
 const PASSWORD_MIN_LENGTH = 6;
 
@@ -38,6 +39,8 @@ export async function signup(email: string, password: string): Promise<ActionRes
         `La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres`
       );
     }
+    // Después de validar (un formulario mal rellenado no cuenta) y antes de mirar el email
+    await consumeSignupAttempt();
     const existing = await prisma.user.findUnique({
       where: { email: credentials.email },
       select: { id: true },

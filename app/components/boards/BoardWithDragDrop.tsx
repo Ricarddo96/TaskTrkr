@@ -20,6 +20,7 @@ import { useRouter } from "next/navigation";
 import { BoardActions, BoardActionsContext } from "./BoardActionsContext";
 import { useBoardSearch } from "./BoardSearchContext";
 import { useRefreshOnLeave } from "./useRefreshOnLeave";
+import { useBoardSync } from "./BoardSyncContext";
 import type { ActionResult } from "@/lib/actionResult";
 import AssignedLabels from "@/app/components/labels/AssignedLabels";
 import LabelPicker, { type LabelPickerActions } from "@/app/components/labels/LabelPicker";
@@ -51,6 +52,9 @@ export interface BoardWithDragDropProps {
 }
 
 type BoardData = BoardWithDragDropProps["board"];
+
+/** Mismos datos: no hace falta volver a pintar (ni perder el estado local por nada). */
+const sameBoard = (a: BoardData, b: BoardData) => a === b || JSON.stringify(a) === JSON.stringify(b);
 type CardPosition = { listId: string; index: number };
 
 function findCard(board: BoardData, cardId: string): CardPosition | null {
@@ -149,6 +153,7 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
   );
 
   const router = useRouter();
+  const sync = useBoardSync();
   const [boardData, setBoardData] = useState<BoardData>(board);
   const [activeListId, setActiveListId] = useState<string | null>(null);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
@@ -160,12 +165,30 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
   // de lista y, al soltar, su listId ya es el de destino.
   const dragOriginRef = useRef<CardPosition | null>(null);
 
-  useEffect(() => {
-    setBoardData(board);
-  }, [board]);
-
   // reorderCard no revalida (ver app/actions/cards.ts)
   const trackChange = useRefreshOnLeave();
+  // Además de refrescar al salir, marca la acción como actividad local: mientras dura no se
+  // aplican datos del servidor, que se calcularon antes de ese cambio y lo deshacerían
+  const track = useCallback(
+    <T,>(change: Promise<T>) => trackChange(sync.track(change)),
+    [trackChange, sync]
+  );
+
+  // Datos nuevos del servidor (revalidación o cambios de otros usuarios). Se ignoran mientras
+  // el usuario arrastra o tiene acciones sin terminar (se vuelven a pedir al quedar libre) y
+  // si no traen ningún cambio (ver boardSync.ts)
+  useEffect(() => {
+    if (!sync.acceptServerData()) return;
+    setBoardData((prev) => (sameBoard(prev, board) ? prev : board));
+  }, [board, sync]);
+
+  // Un arrastre es actividad local desde que empieza hasta que se suelta o se cancela
+  const endDragRef = useRef<(() => void) | null>(null);
+  const endDrag = useCallback(() => {
+    endDragRef.current?.();
+    endDragRef.current = null;
+  }, []);
+  useEffect(() => endDrag, [endDrag]);
 
   // Publica el estado vivo del tablero para el buscador del Navbar
   const boardSearch = useBoardSearch();
@@ -249,7 +272,7 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
     if (destination.listId === origin.listId && destination.index === origin.index) return;
 
     const opId = ++lastCardMoveOpIdRef.current;
-    trackChange(reorderCard(cardId, destination.listId, destination.index))
+    track(reorderCard(cardId, destination.listId, destination.index))
       .then(throwIfFailed)
       .catch((error) => {
         console.error("Error al mover la tarjeta:", error);
@@ -291,7 +314,7 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
     setBoardData({ ...boardData, lists: newLists });
 
     // Persistir en servidor
-    reorderList(activeListId, overListIndex)
+    track(reorderList(activeListId, overListIndex))
       .then(throwIfFailed)
       .catch((error) => {
         console.error("Error al mover la lista:", error);
@@ -300,6 +323,8 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
   };
 
   const handleDragStart = (event: DragStartEvent) => {
+    endDrag();
+    endDragRef.current = sync.begin();
     if (event.active.data.current?.type === "List") {
       setActiveListId(event.active.id as string);
     }
@@ -317,6 +342,7 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
     dragOriginRef.current = null;
     setActiveListId(null);
     setActiveCardId(null);
+    endDrag();
   };
 
   const handleDragOver = (event: DragOverEvent) => {
@@ -405,6 +431,8 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
     }
     setActiveListId(null);
     setActiveCardId(null);
+    // Después de handleCardDragEnd/handleListDragEnd: su acción ya cuenta como actividad
+    endDrag();
   };
 
   // Etiquetas actuales del elemento del selector; undefined si ya no está en el tablero
@@ -427,14 +455,14 @@ export default function BoardWithDragDrop({ board }: BoardWithDragDropProps) {
           : boardActions.toggleListLabel(id, labelId, assigned),
       // setCardLabel / setListLabel no revalidan: trackChange refresca al salir del tablero
       persist: (labelId, assigned) =>
-        trackChange(
+        track(
           kind === "card" ? setCardLabel(id, labelId, assigned) : setListLabel(id, labelId, assigned)
         ),
       create: (name, color) => createLabel(board.id, name, color, labelPickerTarget),
       update: updateLabel,
       remove: deleteLabel,
     };
-  }, [labelPickerTarget, boardActions, trackChange, board.id]);
+  }, [labelPickerTarget, boardActions, track, board.id]);
 
   const activeList = activeListId
     ? boardData.lists.find((list) => list.id === activeListId)

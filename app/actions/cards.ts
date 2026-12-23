@@ -1,10 +1,11 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { ActionError, requireText, runAction, type ActionResult } from "@/lib/actionResult";
-import { requireOwnedCard, requireOwnedList } from "@/lib/ownership";
+import { requireCardAccess, requireListAccess } from "@/lib/ownership";
 import { CARD_ORDER } from "@/lib/cardOrder";
 import { prisma } from "@/lib/prisma";
 import { restoreListInTx } from "@/lib/restoreList";
+import { publishBoardEvent } from "@/lib/boardEvents";
 
 export async function createCard(
   listId: string,
@@ -13,7 +14,7 @@ export async function createCard(
 ): Promise<ActionResult> {
   return runAction("Error al crear la tarjeta", async () => {
     const cleanTitle = requireText(title, "El título es requerido");
-    const list = await requireOwnedList(listId);
+    const { list, userId } = await requireListAccess(listId, "editor");
     const lastCard = await prisma.card.findFirst({
       where: { listId: list.id, archived: false },
       orderBy: { order: "desc" },
@@ -28,6 +29,7 @@ export async function createCard(
       },
     });
     revalidatePath(`/boards/${list.boardId}`);
+    await publishBoardEvent(list.boardId, "cards", userId);
   });
 }
 
@@ -38,21 +40,23 @@ export async function updateCard(
 ): Promise<ActionResult> {
   return runAction("Error al actualizar la tarjeta", async () => {
     const cleanTitle = requireText(title, "El título es requerido");
-    const card = await requireOwnedCard(cardId);
+    const { card, userId } = await requireCardAccess(cardId, "editor");
     await prisma.card.update({
       where: { id: card.id },
       // null (y no undefined) para que una descripción vacía la borre
       data: { title: cleanTitle, description: description.trim() || null },
     });
     revalidatePath(`/boards/${card.list.boardId}`);
+    await publishBoardEvent(card.list.boardId, "cards", userId);
   });
 }
 
 export async function deleteCard(cardId: string): Promise<ActionResult> {
   return runAction("Error al borrar la tarjeta", async () => {
-    const card = await requireOwnedCard(cardId);
+    const { card, userId } = await requireCardAccess(cardId, "editor");
     await prisma.card.delete({ where: { id: card.id } });
     revalidatePath(`/boards/${card.list.boardId}`);
+    await publishBoardEvent(card.list.boardId, "cards", userId);
   });
 }
 
@@ -68,10 +72,11 @@ export async function reorderCard(
   return runAction("Error al mover la tarjeta", async () => {
     if (!Number.isInteger(newIndex) || newIndex < 0) throw new ActionError("Datos inválidos");
 
-    // La lista de destino también tiene que ser del usuario, no solo la tarjeta
-    const [card, targetList] = await Promise.all([
-      requireOwnedCard(cardId),
-      requireOwnedList(newListId),
+    // Hay que poder editar tanto la tarjeta como la lista de destino (pueden ser de
+    // tableros distintos)
+    const [{ card, userId }, { list: targetList }] = await Promise.all([
+      requireCardAccess(cardId, "editor"),
+      requireListAccess(newListId, "editor"),
     ]);
 
     await prisma.$transaction(async (tx) => {
@@ -110,6 +115,11 @@ export async function reorderCard(
         FROM unnest(${ids}::text[]) WITH ORDINALITY AS v(id, position)
         WHERE c.id = v.id AND c."order" <> v.position - 1`;
     });
+    await publishBoardEvent(card.list.boardId, "cards", userId);
+    // Cambió de tablero: el de destino también tiene una tarjeta nueva
+    if (targetList.boardId !== card.list.boardId) {
+      await publishBoardEvent(targetList.boardId, "cards", userId);
+    }
   });
 }
 
@@ -118,8 +128,9 @@ export async function reorderCard(
 /** No revalida: la UI ya es optimista (ver reorderCard). */
 export async function setCardDone(cardId: string, done: boolean): Promise<ActionResult> {
   return runAction("Error al actualizar la tarjeta", async () => {
-    const card = await requireOwnedCard(cardId);
+    const { card, userId } = await requireCardAccess(cardId, "editor");
     await prisma.card.update({ where: { id: card.id }, data: { done } });
+    await publishBoardEvent(card.list.boardId, "cards", userId);
   });
 }
 
@@ -133,7 +144,7 @@ export async function setCardDone(cardId: string, done: boolean): Promise<Action
  */
 export async function archiveCard(cardId: string): Promise<ActionResult> {
   return runAction("Error al archivar la tarjeta", async () => {
-    const card = await requireOwnedCard(cardId);
+    const { card, userId } = await requireCardAccess(cardId, "editor");
     if (card.archived) return;
 
     await prisma.$transaction([
@@ -146,6 +157,7 @@ export async function archiveCard(cardId: string): Promise<ActionResult> {
         data: { archived: true, archivedAt: new Date() },
       }),
     ]);
+    await publishBoardEvent(card.list.boardId, "cards", userId);
   });
 }
 
@@ -155,7 +167,7 @@ export async function archiveCard(cardId: string): Promise<ActionResult> {
  */
 export async function restoreCard(cardId: string): Promise<ActionResult> {
   return runAction("Error al restaurar la tarjeta", async () => {
-    const card = await requireOwnedCard(cardId);
+    const { card, userId } = await requireCardAccess(cardId, "editor");
     if (card.archived) {
       await prisma.$transaction(async (tx) => {
         if (card.list.archived) await restoreListInTx(tx, card.list);
@@ -176,17 +188,19 @@ export async function restoreCard(cardId: string): Promise<ActionResult> {
       });
     }
     revalidatePath(`/boards/${card.list.boardId}`);
+    await publishBoardEvent(card.list.boardId, "cards", userId);
   });
 }
 
 /** Borrado definitivo: solo se permite sobre tarjetas archivadas. */
 export async function deleteArchivedCard(cardId: string): Promise<ActionResult> {
   return runAction("Error al eliminar la tarjeta", async () => {
-    const card = await requireOwnedCard(cardId);
+    const { card, userId } = await requireCardAccess(cardId, "editor");
     if (!card.archived) {
       throw new ActionError("Solo se pueden eliminar definitivamente tarjetas archivadas");
     }
     await prisma.card.delete({ where: { id: card.id } });
     revalidatePath(`/boards/${card.list.boardId}`);
+    await publishBoardEvent(card.list.boardId, "cards", userId);
   });
 }

@@ -1,14 +1,15 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { ActionError, requireText, runAction, type ActionResult } from "@/lib/actionResult";
-import { requireOwnedBoard, requireOwnedList } from "@/lib/ownership";
+import { requireBoardAccess, requireListAccess } from "@/lib/ownership";
 import { prisma } from "@/lib/prisma";
 import { restoreListInTx } from "@/lib/restoreList";
+import { publishBoardEvent } from "@/lib/boardEvents";
 
 export async function createList(boardId: string, title: string): Promise<ActionResult> {
   return runAction("Error al crear la lista", async () => {
     const cleanTitle = requireText(title, "El título es requerido");
-    const board = await requireOwnedBoard(boardId);
+    const { board, userId } = await requireBoardAccess(boardId, "editor");
     const lastList = await prisma.list.findFirst({
       where: { boardId: board.id, archived: false },
       orderBy: { order: "desc" },
@@ -22,6 +23,7 @@ export async function createList(boardId: string, title: string): Promise<Action
       },
     });
     revalidatePath(`/boards/${board.id}`);
+    await publishBoardEvent(board.id, "lists", userId);
   });
 }
 
@@ -29,17 +31,19 @@ export async function createList(boardId: string, title: string): Promise<Action
 export async function updateList(listId: string, title: string): Promise<ActionResult> {
   return runAction("Error al actualizar la lista", async () => {
     const cleanTitle = requireText(title, "El título es requerido");
-    const list = await requireOwnedList(listId);
+    const { list, userId } = await requireListAccess(listId, "editor");
     await prisma.list.update({ where: { id: list.id }, data: { title: cleanTitle } });
     revalidatePath(`/boards/${list.boardId}`);
+    await publishBoardEvent(list.boardId, "lists", userId);
   });
 }
 
 export async function deleteList(listId: string): Promise<ActionResult> {
   return runAction("Error al borrar la lista", async () => {
-    const list = await requireOwnedList(listId);
+    const { list, userId } = await requireListAccess(listId, "editor");
     await prisma.list.delete({ where: { id: list.id } });
     revalidatePath(`/boards/${list.boardId}`);
+    await publishBoardEvent(list.boardId, "lists", userId);
   });
 }
 
@@ -47,7 +51,10 @@ export async function deleteList(listId: string): Promise<ActionResult> {
 export async function reorderList(listId: string, newIndex: number): Promise<ActionResult> {
   return runAction("Error al mover la lista", async () => {
     if (!Number.isInteger(newIndex) || newIndex < 0) throw new ActionError("Datos inválidos");
-    const { id, boardId, order: oldOrder } = await requireOwnedList(listId);
+    const {
+      list: { id, boardId, order: oldOrder },
+      userId,
+    } = await requireListAccess(listId, "editor");
 
     await prisma.$transaction(async (tx) => {
       // Acotar newIndex al rango real del board (race conditions / UI desfasada)
@@ -73,6 +80,7 @@ export async function reorderList(listId: string, newIndex: number): Promise<Act
       await tx.list.update({ where: { id }, data: { order: clampedNewIndex } });
     });
     revalidatePath(`/boards/${boardId}`);
+    await publishBoardEvent(boardId, "lists", userId);
   });
 }
 
@@ -84,7 +92,7 @@ export async function reorderList(listId: string, newIndex: number): Promise<Act
  */
 export async function archiveList(listId: string): Promise<ActionResult> {
   return runAction("Error al archivar la lista", async () => {
-    const list = await requireOwnedList(listId);
+    const { list, userId } = await requireListAccess(listId, "editor");
     if (!list.archived) {
       await prisma.$transaction([
         prisma.list.updateMany({
@@ -98,28 +106,31 @@ export async function archiveList(listId: string): Promise<ActionResult> {
       ]);
     }
     revalidatePath(`/boards/${list.boardId}`);
+    await publishBoardEvent(list.boardId, "lists", userId);
   });
 }
 
 /** Restaura una lista archivada en su posición original. */
 export async function restoreList(listId: string): Promise<ActionResult> {
   return runAction("Error al restaurar la lista", async () => {
-    const list = await requireOwnedList(listId);
+    const { list, userId } = await requireListAccess(listId, "editor");
     if (list.archived) {
       await prisma.$transaction((tx) => restoreListInTx(tx, list));
     }
     revalidatePath(`/boards/${list.boardId}`);
+    await publishBoardEvent(list.boardId, "lists", userId);
   });
 }
 
 /** Borrado definitivo: solo sobre listas archivadas (sus tarjetas se borran en cascada). */
 export async function deleteArchivedList(listId: string): Promise<ActionResult> {
   return runAction("Error al eliminar la lista", async () => {
-    const list = await requireOwnedList(listId);
+    const { list, userId } = await requireListAccess(listId, "editor");
     if (!list.archived) {
       throw new ActionError("Solo se pueden eliminar definitivamente listas archivadas");
     }
     await prisma.list.delete({ where: { id: list.id } });
     revalidatePath(`/boards/${list.boardId}`);
+    await publishBoardEvent(list.boardId, "lists", userId);
   });
 }

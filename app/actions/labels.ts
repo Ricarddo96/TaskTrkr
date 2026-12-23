@@ -10,12 +10,13 @@ import {
   type LabelTarget,
 } from "@/lib/labels";
 import {
-  requireOwnedBoard,
-  requireOwnedCard,
-  requireOwnedLabel,
-  requireOwnedList,
+  requireBoardAccess,
+  requireCardAccess,
+  requireLabelAccess,
+  requireListAccess,
 } from "@/lib/ownership";
 import { prisma } from "@/lib/prisma";
+import { publishBoardEvent } from "@/lib/boardEvents";
 
 /**
  * Crea una etiqueta al final de las del tablero.
@@ -34,7 +35,7 @@ export async function createLabel(
   return runAction("Error al crear la etiqueta", async () => {
     const cleanName = normalizeLabelName(name);
     const cleanColor = requireLabelColor(color);
-    const board = await requireOwnedBoard(boardId);
+    const { board, userId } = await requireBoardAccess(boardId, "editor");
     const target = assignTo === undefined ? null : await requireOwnedTarget(assignTo);
     if (target && target.boardId !== board.id) throw new ActionError("Datos inválidos");
 
@@ -65,6 +66,7 @@ export async function createLabel(
     });
 
     revalidatePath(`/boards/${board.id}`);
+    await publishBoardEvent(board.id, "labels", userId);
     return { ...label, color: cleanColor };
   });
 }
@@ -77,21 +79,23 @@ export async function updateLabel(
   return runAction("Error al actualizar la etiqueta", async () => {
     const cleanName = normalizeLabelName(name);
     const cleanColor = requireLabelColor(color);
-    const label = await requireOwnedLabel(labelId);
+    const { label, userId } = await requireLabelAccess(labelId, "editor");
     await prisma.label.update({
       where: { id: label.id },
       data: { name: cleanName, color: cleanColor },
     });
     revalidatePath(`/boards/${label.boardId}`);
+    await publishBoardEvent(label.boardId, "labels", userId);
   });
 }
 
 /** Borra la etiqueta; sus asignaciones (CardLabel, ListLabel) se borran en cascada. */
 export async function deleteLabel(labelId: string): Promise<ActionResult> {
   return runAction("Error al borrar la etiqueta", async () => {
-    const label = await requireOwnedLabel(labelId);
+    const { label, userId } = await requireLabelAccess(labelId, "editor");
     await prisma.label.delete({ where: { id: label.id } });
     revalidatePath(`/boards/${label.boardId}`);
+    await publishBoardEvent(label.boardId, "labels", userId);
   });
 }
 
@@ -104,7 +108,7 @@ export async function deleteLabel(labelId: string): Promise<ActionResult> {
 export async function reorderLabels(boardId: string, orderedIds: string[]): Promise<ActionResult> {
   return runAction("Error al reordenar las etiquetas", async () => {
     requireIdList(orderedIds);
-    const board = await requireOwnedBoard(boardId);
+    const { board, userId } = await requireBoardAccess(boardId, "editor");
 
     await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Board" WHERE id = ${board.id} FOR NO KEY UPDATE`;
@@ -125,19 +129,20 @@ export async function reorderLabels(boardId: string, orderedIds: string[]): Prom
         FROM unnest(${orderedIds}::text[]) WITH ORDINALITY AS v(id, position)
         WHERE l.id = v.id AND l."order" <> v.position - 1`;
     });
+    await publishBoardEvent(board.id, "labels", userId);
   });
 }
 
 // ───────────────────────── Asignación a tarjetas y listas ─────────────────────────
 
-/** Comprueba que la tarjeta o lista es del usuario y devuelve su tablero. */
+/** Comprueba que el usuario puede editar la tarjeta o lista y devuelve su tablero. */
 async function requireOwnedTarget(target: LabelTarget) {
   if (target?.kind === "card") {
-    const card = await requireOwnedCard(target.id);
+    const { card } = await requireCardAccess(target.id, "editor");
     return { kind: "card" as const, id: card.id, boardId: card.list.boardId };
   }
   if (target?.kind === "list") {
-    const list = await requireOwnedList(target.id);
+    const { list } = await requireListAccess(target.id, "editor");
     return { kind: "list" as const, id: list.id, boardId: list.boardId };
   }
   throw new ActionError("Datos inválidos");
@@ -156,7 +161,10 @@ export async function setCardLabel(
 ): Promise<ActionResult> {
   return runAction("Error al actualizar las etiquetas de la tarjeta", async () => {
     if (typeof assigned !== "boolean") throw new ActionError("Datos inválidos");
-    const [card, label] = await Promise.all([requireOwnedCard(cardId), requireOwnedLabel(labelId)]);
+    const [{ card, userId }, { label }] = await Promise.all([
+      requireCardAccess(cardId, "editor"),
+      requireLabelAccess(labelId, "editor"),
+    ]);
 
     // Una tarjeta solo puede usar etiquetas de su propio tablero
     if (card.list.boardId !== label.boardId) throw new ActionError("Etiqueta no válida");
@@ -169,6 +177,7 @@ export async function setCardLabel(
     } else {
       await prisma.cardLabel.deleteMany({ where: { cardId: card.id, labelId: label.id } });
     }
+    await publishBoardEvent(card.list.boardId, "labels", userId);
   });
 }
 
@@ -184,7 +193,10 @@ export async function setListLabel(
 ): Promise<ActionResult> {
   return runAction("Error al actualizar las etiquetas de la lista", async () => {
     if (typeof assigned !== "boolean") throw new ActionError("Datos inválidos");
-    const [list, label] = await Promise.all([requireOwnedList(listId), requireOwnedLabel(labelId)]);
+    const [{ list, userId }, { label }] = await Promise.all([
+      requireListAccess(listId, "editor"),
+      requireLabelAccess(labelId, "editor"),
+    ]);
 
     // Una lista solo puede usar etiquetas de su propio tablero
     if (list.boardId !== label.boardId) throw new ActionError("Etiqueta no válida");
@@ -197,5 +209,6 @@ export async function setListLabel(
     } else {
       await prisma.listLabel.deleteMany({ where: { listId: list.id, labelId: label.id } });
     }
+    await publishBoardEvent(list.boardId, "labels", userId);
   });
 }

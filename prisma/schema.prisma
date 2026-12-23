@@ -26,8 +26,16 @@ model User {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  boards Board[]
-  labels UserLabel[]
+  boards          Board[]
+  labels          UserLabel[]
+  // Un usuario puede estar en cualquiera de los dos lados de una amistad: hay que consultar ambos
+  friendshipsLow  Friendship[] @relation("FriendshipUserLow")
+  friendshipsHigh Friendship[] @relation("FriendshipUserHigh")
+  // Tableros ajenos en los que participa (o a los que le han invitado)
+  boardMemberships BoardMembership[]
+  // Invitaciones que ha enviado, a otros usuarios o por enlace
+  boardInvitesSent BoardMembership[] @relation("BoardMembershipInvitedBy")
+  boardLinksCreated BoardInvite[]
 }
 
 model Board {
@@ -37,10 +45,17 @@ model Board {
   order      Int      @default(0)
   // Archivo de public/img/boards_bg elegido por el usuario; null = automático según el id
   background String?
+  // Private: solo el propietario y los miembros. Workspace: además, los amigos del
+  // propietario lo ven en solo lectura (sin fila en BoardMembership)
+  visibility BoardVisibility @default(Private)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
   owner      User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  // El propietario NO tiene fila aquí: su acceso sale de ownerId
+  memberships BoardMembership[]
+  invites    BoardInvite[]
+  events     BoardEvent[]
   lists      List[]
   // Etiquetas propias del tablero, para sus tarjetas y listas
   labels     Label[]
@@ -48,6 +63,79 @@ model Board {
   userLabels BoardUserLabel[]
 
   @@index([ownerId, order])
+}
+
+enum BoardVisibility {
+  Private
+  Workspace
+}
+
+// El propietario (Board.ownerId) no es un rol: solo hay Editor y Viewer
+enum BoardRole {
+  Editor
+  Viewer
+}
+
+// Participación de un usuario en un tablero ajeno.
+// joinedAt = null -> invitación pendiente (el usuario aún no ha aceptado); no da acceso.
+// Rechazar una invitación, salir o expulsar a alguien = borrar la fila.
+model BoardMembership {
+  boardId     String
+  userId      String
+  role        BoardRole @default(Editor)
+  // Quién invitó; null si esa persona borró su cuenta
+  invitedById String?
+  invitedAt   DateTime  @default(now())
+  joinedAt    DateTime?
+
+  board     Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user      User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invitedBy User? @relation("BoardMembershipInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@id([boardId, userId])
+  // Tableros compartidos conmigo / invitaciones pendientes
+  @@index([userId, joinedAt])
+}
+
+// Enlace de invitación. Solo se guarda el hash SHA-256 del token: el token en claro
+// se enseña una vez al crearlo.
+model BoardInvite {
+  id          String    @id @default(uuid())
+  boardId     String
+  tokenHash   String    @unique
+  role        BoardRole @default(Editor)
+  createdById String
+  expiresAt   DateTime
+  // null = sin límite de usos
+  maxUses     Int?
+  uses        Int       @default(0)
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  board     Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  createdBy User  @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([boardId])
+}
+
+// Registro de cambios de un tablero para las actualizaciones en vivo (Server-Sent Events).
+// Solo dice QUE algo cambió y quién: los datos se vuelven a leer con los permisos de quien
+// escucha. El `id` autoincremental es el cursor de los clientes (Last-Event-ID). Las filas
+// antiguas se borran al publicar (lib/boardEvents.ts).
+model BoardEvent {
+  id        Int      @id @default(autoincrement())
+  boardId   String
+  // board | lists | cards | labels | members (se valida en la app)
+  type      String
+  // Quien hizo el cambio, para que su propio cliente lo ignore; sin FK: no debe bloquear
+  // ni borrarse con el usuario
+  actorId   String
+  createdAt DateTime @default(now())
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@index([boardId, id])
+  @@index([createdAt])
 }
 
 model List {
@@ -165,9 +253,39 @@ model BoardUserLabel {
   @@index([labelId])
 }
 
-// Intentos de login recientes por cuenta (ver lib/loginRateLimit.ts)
+enum FriendshipStatus {
+  Pending
+  Accepted
+  Rejected
+  blocked
+}
+
+// Relación entre dos usuarios: como mucho una fila por pareja, sea quien sea el que la inició.
+// Para ello los ids se guardan ordenados (userLowId < userHighId): la app debe ordenarlos
+// antes de leer o escribir.
+// Cancelar una solicitud, eliminar a un amigo o desbloquear = borrar la fila.
+model Friendship {
+  userLowId    String
+  userHighId   String
+  status       FriendshipStatus @default(Pending)
+  // Cuál de los dos puso el estado actual:
+  // Pending -> quien envió la solicitud; Accepted/Rejected -> quien respondió;
+  // blocked -> quien bloqueó
+  actionUserId String
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  userLow  User @relation("FriendshipUserLow", fields: [userLowId], references: [id], onDelete: Cascade)
+  userHigh User @relation("FriendshipUserHigh", fields: [userHighId], references: [id], onDelete: Cascade)
+
+  @@id([userLowId, userHighId])
+  // La clave primaria ya sirve para buscar por userLowId; este índice cubre el otro lado
+  @@index([userHighId, status])
+}
+
+// Contadores de los límites de intentos (lib/rateLimit.ts): login, registro y búsqueda de usuarios
 model LoginAttempt {
-  key       String   @id // SHA-256 del email
+  key       String   @id // Login: SHA-256 del email. Si no, "search:<userId>" o "signup:<SHA-256 de la IP>"
   count     Int
   expiresAt DateTime
 

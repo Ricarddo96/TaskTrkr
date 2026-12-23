@@ -12,6 +12,12 @@ Este documento recoge todos los cambios hechos sobre el commit `5d3b4c5`: por qu
 - [4. Límite de intentos de inicio de sesión](#4-límite-de-intentos-de-inicio-de-sesión)
 - [5. Autenticación sin código duplicado](#5-autenticación-sin-código-duplicado)
 - [6. Documentación](#6-documentación)
+- [7. Etiquetas de tarjetas y listas](#7-etiquetas-de-tarjetas-y-listas)
+- [8. Filtro por etiqueta](#8-filtro-por-etiqueta)
+- [9. Etiquetas de tableros](#9-etiquetas-de-tableros)
+- [10. Paleta de colores](#10-paleta-de-colores)
+- [11. Tests con Vitest](#11-tests-con-vitest)
+- [12. Tableros colaborativos](#12-tableros-colaborativos)
 - [Errores corregidos](#errores-corregidos)
 - [Cómo se comprobó](#cómo-se-comprobó)
 - [Qué hacer al actualizar](#qué-hacer-al-actualizar)
@@ -30,6 +36,12 @@ Este documento recoge todos los cambios hechos sobre el commit `5d3b4c5`: por qu
 | Carga, error y 404 | Pantallas por defecto de Next.js | Pantallas propias |
 | Fuerza bruta | Sin límite | 5 intentos por cuenta cada 15 minutos |
 | Formularios de acceso | Dos copias casi idénticas | Un solo `AuthForm` |
+| Etiquetas | No había | Etiquetas por tablero para tarjetas y listas, y etiquetas del usuario para sus tableros |
+| Filtro por etiqueta | No había | En el buscador. Oculta también las tarjetas, listas o tableros que no coinciden |
+| Colores de las etiquetas | No había | 10 tonos sacados de los fondos de la app, legibles y distinguibles entre sí |
+| Tests en el repositorio | Ninguno | Vitest: 328 tests en tres proyectos (`unit` 100, `ui` 98 y `db` 130) |
+| Tableros de varias personas | Un tablero era solo de su propietario | Miembros con rol (Editor o Solo lectura), invitaciones por usuario o por enlace, visibilidad para amigos |
+| Cambios de otros usuarios | Había que recargar | Se ven en vivo (Server-Sent Events) sin pisar lo que el usuario está haciendo |
 
 ## La arquitectura resultante
 
@@ -49,6 +61,7 @@ flowchart TD
         OWNER["ownership<br/>¿es suyo?"]
         RATE["loginRateLimit<br/>¿le quedan intentos?"]
         RESULT["actionResult<br/>¿cómo se responde?"]
+        LABELS["labels<br/>¿color y nombre válidos?"]
     end
     DB[(PostgreSQL)]
 
@@ -62,6 +75,8 @@ flowchart TD
     ACTIONS --> OWNER
     ACTIONS --> RATE
     ACTIONS --> RESULT
+    ACTIONS --> LABELS
+    COMP --> LABELS
     OWNER --> SESSION
     PAGES --> DB
     ACTIONS --> DB
@@ -341,6 +356,316 @@ El `README.md` se reescribió entero. El anterior conservaba la plantilla de `cr
 
 `AGENTS.md` no forma parte de este trabajo: lo genera `next dev`.
 
+## 7. Etiquetas de tarjetas y listas
+
+### Por qué
+
+No había forma de clasificar el trabajo: una tarjeta urgente y una que podía esperar se veían igual. Las etiquetas de color, como en Trello, resuelven eso sin añadir campos nuevos a cada tarjeta.
+
+### Modelo de datos
+
+| Modelo | Campos | Para qué |
+| :--- | :--- | :--- |
+| `Label` | `boardId`, `name?`, `color`, `order` | Las etiquetas de un tablero |
+| `CardLabel` | `cardId`, `labelId`, `createdAt` | Qué etiquetas tiene cada tarjeta |
+| `ListLabel` | `listId`, `labelId`, `createdAt` | Qué etiquetas tiene cada lista |
+
+Migraciones: `20261217140000_add_labels` y `20261217150000_add_list_labels`. Solo crean tablas nuevas.
+
+| Decisión | Motivo |
+| :--- | :--- |
+| Las etiquetas pertenecen al tablero | Como en Trello: cada tablero tiene su propio vocabulario y todas sus tarjetas lo comparten |
+| Tarjetas y listas usan las mismas etiquetas | Un solo conjunto que crear, editar y filtrar |
+| Tablas intermedias explícitas, con `createdAt` | Las etiquetas se muestran en el orden en que se pusieron. El índice por `labelId` sirve para buscar todo lo que lleva una etiqueta |
+| `color` es una clave de texto (`"pine"`), no un enum ni un hex | La paleta puede cambiar sin tocar el tipo de la columna. Los valores se validan en `lib/labels.ts` |
+| El nombre es opcional | Una etiqueta puede ser solo un color |
+| Máximo 50 por tablero | Evita abusos sin limitar el uso normal |
+| Borrado en cascada en todas las relaciones | Al borrar un tablero, una lista, una tarjeta o una etiqueta no quedan asignaciones huérfanas |
+
+`prisma format` realineó los espacios de todo `schema.prisma` al añadir los modelos. Fuera de los modelos nuevos, ese diff es solo de espacios.
+
+### Cómo, paso a paso
+
+**Paso 1. Reglas comunes (`lib/labels.ts`).** Este archivo tiene la paleta y la validación. No depende del servidor, así que también lo usan los componentes para pintar los colores.
+
+- `requireLabelColor` rechaza cualquier clave que no sea de la paleta. Usa `Object.hasOwn`, así que valores como `"toString"` o `"__proto__"` tampoco pasan.
+- `normalizeLabelName` recorta los espacios, guarda un nombre vacío como `null` y limita la longitud a 50 caracteres.
+- `toLabelData` convierte una fila de la base de datos en lo que recibe el cliente. Un color desconocido se sustituye por el de reserva.
+- `requireIdList` valida las listas de ids que envían las acciones de reordenar.
+
+**Paso 2. Permisos.** `requireOwnedLabel` se añadió a `lib/ownership.ts`, con el mismo patrón que las demás funciones de ese archivo.
+
+**Paso 3. Server Actions (`app/actions/labels.ts`).**
+
+| Acción | Qué hace | Revalida |
+| :--- | :--- | :--- |
+| `createLabel(boardId, name, color, assignTo?)` | Crea la etiqueta al final. Con `assignTo` (tarjeta o lista) además la asigna | Sí |
+| `updateLabel(labelId, name, color)` | Cambia nombre y color | Sí |
+| `deleteLabel(labelId)` | La borra y, en cascada, sus asignaciones | Sí |
+| `reorderLabels(boardId, orderedIds)` | Recibe el orden completo y renumera `order` en una sola consulta | No |
+| `setCardLabel` / `setListLabel` | Pone o quita una etiqueta | No |
+
+Tres detalles:
+
+- **`createLabel` bloquea la fila del tablero** (`FOR NO KEY UPDATE`) mientras cuenta y calcula el orden. Sin el bloqueo, varias creaciones a la vez podían saltarse el límite o repetir posición.
+- **Crear y asignar ocurre en la misma transacción.** Con dos acciones separadas, la revalidación de la primera podía llegar después de la asignación optimista y deshacerla en pantalla.
+- **`setCardLabel` y `setListLabel` son idempotentes.** Asignar algo que ya está asignado, o quitar algo que no está, no falla. Comprueban además que la etiqueta sea del mismo tablero que la tarjeta o la lista.
+
+**Paso 4. Mover tarjetas entre tableros.** `reorderCard` acepta cualquier lista del usuario. Si el tablero de destino es otro, ahora borra las etiquetas de la tarjeta en la misma transacción, porque las del tablero anterior no existen en el nuevo.
+
+**Paso 5. Cargar las etiquetas en la página.** `/boards/[id]` lee las etiquetas del tablero y, de cada lista y tarjeta, solo los ids de sus etiquetas (`labelIds`). `LabelsProvider` guarda las etiquetas en el cliente, con cambios inmediatos que se sustituyen por los del servidor cada vez que la página se revalida.
+
+**Paso 6. Interfaz.**
+
+| Pieza | Qué hace |
+| :--- | :--- |
+| `LabelChip` | Pinta una etiqueta. Sin nombre, en las tarjetas es una barra de color con nombre accesible |
+| `AssignedLabels` | Las etiquetas de una tarjeta, lista o tablero. Ignora ids de etiquetas ya borradas |
+| `LabelPicker` | El selector: marcar y desmarcar, buscar, crear, editar y borrar |
+| Opción «Etiquetas» en `CardMenu` y `ListMenu` | Abre el selector, con el nuevo `TagIcon` de `ActionMenu` |
+
+El selector no se pinta dentro de la tarjeta o la lista, sino en `BoardWithDragDrop`. Las tarjetas y listas lo abren con `openLabelPicker` de `BoardActionsContext`. Así sigue abierto aunque el filtro oculte el elemento y no está dentro de ningún elemento que se pueda arrastrar (ver [Errores corregidos](#errores-corregidos)).
+
+`LabelPicker` es genérico: recibe las acciones como props (`toggleLocal`, `persist`, `create`, `update`, `remove`) y lee las etiquetas de `LabelsContext`. El mismo componente sirve para tarjetas, listas y tableros.
+
+### Cómo encaja
+
+Asignar una etiqueta a una tarjeta:
+
+1. `CardMenu` llama a `openLabelPicker({ kind: "card", id })`.
+2. `BoardWithDragDrop` pinta `LabelPicker` con los `labelIds` actuales de esa tarjeta.
+3. Al marcar una etiqueta, `toggleCardLabel` la añade a la tarjeta en pantalla.
+4. `setCardLabel` la guarda, envuelta en `trackChange` porque no revalida.
+5. Si el servidor responde con un error, la llamada contraria deshace el cambio y el selector muestra el mensaje.
+
+## 8. Filtro por etiqueta
+
+### Por qué
+
+Con etiquetas, la pregunta natural es «enséñame solo lo urgente». El buscador ya existía, así que el filtro se añadió ahí en vez de crear un control nuevo.
+
+### Reglas
+
+Son las mismas en el tablero y en los resultados del buscador. Están en un solo archivo, `app/components/labels/labelFilter.ts`:
+
+| Caso | Resultado |
+| :--- | :--- |
+| La lista tiene alguna etiqueta marcada | Se ve entera, con todas sus tarjetas |
+| La lista no la tiene | Solo se ven sus tarjetas con alguna etiqueta marcada |
+| La lista no coincide y ninguna de sus tarjetas tampoco | Se oculta |
+| Varias etiquetas marcadas | Basta con tener una (O, no Y) |
+
+### Cómo, paso a paso
+
+1. **Estado compartido.** Las etiquetas marcadas viven en `LabelsContext` (`filterIds`), porque las usan el buscador del Navbar y el tablero, que están en partes distintas de la página. Una etiqueta borrada deja de filtrar sola. El provider se monta con `key={board.id}`, así que el filtro no pasa de un tablero a otro.
+2. **Buscador genérico.** `NavSearch` acepta una prop opcional `filter`, que pinta chips de color en la cabecera del desplegable. Cada resultado indica sus etiquetas con `tags`, o con `filterTags` si se filtra por más que eso (una tarjeta coincide también por las etiquetas de su lista). Con el filtro activo no hace falta escribir, el límite de resultados pasa de 8 a 50 y unos puntos de color en el campo recuerdan que hay un filtro aunque el desplegable esté cerrado. El botón × limpia texto y filtro.
+3. **`useLabelSearchFilter`** construye esa prop a partir de `LabelsContext`. Lo usan los dos buscadores.
+4. **Tablero.** `DroppableBoard` pinta solo las listas y tarjetas que coinciden, con una barra «Mostrando solo…» y el botón «Quitar filtro». Si no coincide nada, muestra un estado vacío.
+
+Arrastrar sigue funcionando con elementos ocultos: el estado completo sigue en `BoardWithDragDrop` y las posiciones se calculan sobre todas las tarjetas, así que las ocultas conservan su sitio.
+
+## 9. Etiquetas de tableros
+
+### Por qué
+
+Con muchos tableros, la página `/boards` también necesitaba una forma de agruparlos (trabajo, casa, ideas...). Estas etiquetas no pueden ser las de la sección 7, porque aquellas pertenecen a un tablero concreto.
+
+### Modelo de datos
+
+| Modelo | Campos | Para qué |
+| :--- | :--- | :--- |
+| `UserLabel` | `userId`, `name?`, `color`, `order` | Las etiquetas del usuario para sus tableros |
+| `BoardUserLabel` | `boardId`, `labelId`, `createdAt` | Qué etiquetas tiene cada tablero |
+
+Migración: `20261217160000_add_user_labels_and_palette`, que también cambia los colores (ver [sección 10](#10-paleta-de-colores)). Mismas reglas que las etiquetas de tablero: nombre opcional, máximo 50 por usuario y borrado en cascada (al borrar el usuario, el tablero o la etiqueta).
+
+### Cómo, paso a paso
+
+1. **Server Actions (`app/actions/userLabels.ts`):** `createUserLabel(name, color, boardId?)`, `updateUserLabel`, `deleteUserLabel`, `reorderUserLabels` y `setBoardLabel`. Siguen el mismo diseño que las de la sección 7. Para el límite y el orden bloquean la fila del usuario en lugar de la del tablero, y revalidan `/boards`.
+2. **Permisos:** `requireOwnedUserLabel` en `lib/ownership.ts`.
+3. **Estado compartido (`BoardTilesContext`).** El orden y las etiquetas de los tableros los usan la grid, el buscador y el selector, así que pasaron a un provider. `SortableBoardsGrid` y `BoardsSearch` dejaron de recibir los tableros por props. El provider también pinta el selector, fuera de cada tarjeta de tablero.
+4. **Interfaz.** Cada tablero muestra sus etiquetas arriba a la izquierda. `BoardMenu` tiene la opción «Etiquetas» solo cuando existe el provider, es decir, en `/boards`. El filtro del buscador oculta los tableros que no coinciden.
+5. **Reordenar con filtro.** Los índices se calculan sobre todos los tableros, no solo los visibles, y `reorderBoards` sigue recibiendo el orden completo.
+
+### Cómo encaja
+
+| Página | Etiquetas de | Provider de etiquetas | Estado de los elementos | Selector pintado por |
+| :--- | :--- | :--- | :--- | :--- |
+| `/boards/[id]` | El tablero (`Label`) | `LabelsProvider` | `BoardWithDragDrop` | `BoardWithDragDrop` |
+| `/boards` | El usuario (`UserLabel`) | `LabelsProvider` | `BoardTilesProvider` | `BoardTilesProvider` |
+
+`LabelsProvider`, `LabelPicker`, `LabelChip`, `AssignedLabels`, `labelFilter` y `useLabelSearchFilter` son los mismos en las dos páginas.
+
+## 10. Paleta de colores
+
+### Por qué
+
+La primera paleta usaba colores saturados al estilo Trello, que chocaban con la interfaz gris y translúcida y con los fondos de paisajes alpinos.
+
+### Cómo, paso a paso
+
+1. **Colores de los fondos.** Se extrajeron los colores dominantes de las 5 imágenes de `public/img/boards_bg` y del póster del vídeo de `/boards`.
+2. **Selección.** Se eligieron 10 tonos apagados de esos paisajes, con la luminosidad suficiente para que el texto oscuro de los chips se lea bien.
+3. **Comprobación.** Cada color debe tener un contraste de al menos 4,5:1 con el texto de los chips (`gray-900`, nivel AA de WCAG); todos superan 6,3:1. Además, cada par debe estar a una distancia ΔE76 de al menos 20, para que se distingan de un vistazo. Un test unitario comprueba ambas cosas.
+
+| Clave | Nombre | Hex | Inspirado en | Sustituye a |
+| :--- | :--- | :--- | :--- | :--- |
+| `pine` | Pino | `#7fa68b` | Bosques de pinos | `green` |
+| `meadow` | Pradera | `#a3b46a` | Prados | `lime` |
+| `sand` | Arena | `#e3d6ae` | Fachadas color crema | `yellow` |
+| `amber` | Ámbar | `#dfa25e` | Luz cálida | `orange` |
+| `terracotta` | Terracota | `#d08b74` | Tejados de teja | `red` |
+| `alpenglow` | Arrebol | `#cf9fae` | Nubes al atardecer | `pink` |
+| `heather` | Brezo | `#b497c8` | Brezo de montaña | `purple` |
+| `lake` | Lago | `#7b9cd0` | Cielo y lagos | `blue` |
+| `glacier` | Glaciar | `#a2d6df` | Hielo y nieve | `sky` |
+| `stone` | Piedra | `#a9a6a0` | Roca | `black` |
+
+4. **Datos existentes.** La migración `20261217160000_add_user_labels_and_palette` cambia cada clave antigua de `Label` por su equivalente. Las claves nuevas no coinciden con ninguna antigua, así que ejecutarla otra vez no cambia nada.
+
+`DEFAULT_LABEL_COLOR` (`pine`) es el color que se propone al crear una etiqueta. `FALLBACK_LABEL_COLOR` (`stone`) se usa si en la base de datos aparece una clave que ya no existe.
+
+## 11. Tests con Vitest
+
+### Por qué
+
+Hasta ahora las pruebas eran temporales y no quedaban en el repositorio. Con un sistema que combina cambios inmediatos en pantalla, filtros y concurrencia en el servidor, conviene poder repetirlas tras cada cambio.
+
+### Estructura
+
+| Proyecto | Carpeta | Entorno | Qué comprueba |
+| :--- | :--- | :--- | :--- |
+| `unit` | `tests/unit/` | Node | Paleta (contraste y distancia), validación y reglas del filtro |
+| `ui` | `tests/ui/` | jsdom | Las páginas `/boards/[id]` y `/boards` renderizadas con React y las Server Actions sustituidas por stubs |
+| `db` | `tests/db/` | Node | Las Server Actions reales contra la base de datos de `DATABASE_URL` |
+
+| Script | Qué ejecuta |
+| :--- | :--- |
+| `npm test` | `unit` y `ui`. No necesita base de datos |
+| `npm run test:watch` | Lo mismo, repitiéndose al guardar |
+| `npm run test:db` | `db`, un archivo cada vez |
+| `npm run test:all` | Todo |
+
+### Cómo funciona
+
+- **Configuración (`vitest.config.mts`).** El alias `@` apunta a la raíz del proyecto, como en `tsconfig.json`. El JSX se compila con esbuild, así que no hace falta el plugin de React.
+- **Tests de interfaz.** `tests/ui/helpers/actions.ts` sustituye las Server Actions por funciones que registran sus llamadas (`calls`) y cuya respuesta decide cada test (`impl`). Así se prueban los errores del servidor y de red, o las respuestas lentas. `next/navigation`, `next/link` y `next/image` también se sustituyen, porque necesitan el runtime de Next.js. `tests/setup/ui.ts` añade las APIs del navegador que jsdom no tiene y limpia el DOM después de cada test.
+- **Tests de base de datos.** Solo se sustituyen la sesión (`lib/authUser`, que lee cookies) y `revalidatePath`. Todo lo demás es el código real con Prisma. `tests/db/helpers.ts` crea usuarios temporales y los borra al terminar, junto con todo lo que crearon.
+- **Versiones.** Se fijaron Vitest 3.2 y jsdom 26, versiones estables y conocidas, en lugar de Vitest 5 y una versión de jsdom publicada pocos días antes.
+- **Un archivo de base de datos cada vez.** Vitest no permite configurar esto en un solo proyecto, así que lo indican los scripts con `--no-file-parallelism`.
+
+### Cómo encaja
+
+| Quiero cambiar | Archivo |
+| :--- | :--- |
+| Los colores disponibles | `lib/labels.ts` (y `npm test` comprueba que sigan siendo legibles y distintos) |
+| Los límites o la validación | `lib/labels.ts` |
+| Las reglas del filtro | `app/components/labels/labelFilter.ts` |
+| El selector | `app/components/labels/LabelPicker.tsx` |
+| Qué hace el servidor con las etiquetas de tablero | `app/actions/labels.ts` |
+| Qué hace el servidor con las etiquetas de tableros | `app/actions/userLabels.ts` |
+
+## 12. Tableros colaborativos
+
+### Por qué
+
+Un tablero solo lo veía y editaba su propietario (`Board.ownerId`). Ahora puede compartirse con otras personas, cada una con un rol, y los cambios de unos se ven en la pantalla de los demás sin recargar. Se hizo en seis pasos, cada uno con sus tests, de modo que el sistema fuera usable al terminar cada uno.
+
+### Modelo de datos
+
+Dos migraciones nuevas: `20261222100000_add_board_collaboration` y `20261222120000_add_board_event`. La visibilidad `Workspace` depende además de `Friendship`, de la migración `20261221104043_add_friendship`.
+
+| Modelo | Qué guarda |
+| :--- | :--- |
+| `Board.visibility` | `Private` (por defecto: solo propietario y miembros) o `Workspace` (además, los amigos aceptados del propietario, en solo lectura) |
+| `BoardMembership` | Un usuario en un tablero ajeno: `role` (`Editor` o `Viewer`), `invitedById`, `invitedAt` y `joinedAt`. **`joinedAt = null` es una invitación pendiente y no da acceso.** Rechazar, salir o expulsar es borrar la fila |
+| `BoardInvite` | Enlace de invitación: solo el **hash SHA-256** del token, rol, caducidad, `maxUses`/`uses` y `revokedAt`. Dos `CHECK` impiden `maxUses <= 0` y más usos que el límite |
+| `BoardEvent` | Registro de cambios para el tiempo real: `boardId`, `type`, `actorId` y un `id` autoincremental que hace de cursor |
+
+El propietario **no** tiene fila en `BoardMembership`: su acceso sale de `ownerId`. Por eso los roles de la tabla son solo Editor y Viewer, y no se puede ser propietario de dos formas distintas. Hay un único propietario y no se puede transferir (ver `TODO.md`).
+
+### Permisos
+
+`lib/ownership.ts` es la **única fuente** de las reglas de acceso:
+
+- `boardAccessWhere(userId)`: los tableros que un usuario puede ver. Los usan la página, la lista de compartidos y las funciones de abajo, para que nunca se contradigan.
+- `getBoardAccess` devuelve el tablero, el rol (`owner`, `editor`, `viewer`) y si es miembro aceptado. `requireBoardAccess`, `requireListAccess`, `requireCardAccess` y `requireLabelAccess` exigen un rol mínimo.
+- Sin acceso se responde lo mismo que si el id no existiera (`Tablero no encontrado` o 404), para no revelar qué ids existen. Con acceso insuficiente: `No tienes permiso para hacer esto`.
+- `requireOwnedBoard` y `requireOwnedUserLabel` se mantienen para lo que solo hace el propietario. Se eliminaron `requireOwnedList`, `requireOwnedCard` y `requireOwnedLabel`, que ya no usaba nadie.
+
+| Acción | Rol mínimo |
+| :--- | :--- |
+| Renombrar o borrar el tablero, miembros, invitaciones, enlaces, visibilidad | Propietario |
+| Listas, tarjetas, etiquetas, fondo, archivar, restaurar y borrar (también definitivamente) | Editor |
+| `reorderCard` | Editor en la tarjeta **y** en la lista de destino |
+| Etiquetas personales de `/boards` sobre un tablero | Viewer (no cambian nada del tablero) |
+| Aceptar, rechazar, salir, usar un enlace | Cada usuario, por sí mismo |
+
+### Páginas
+
+- **`/boards/[id]`** comprueba el acceso con `getBoardAccess`, calcula el rol y lo pasa al cliente con `BoardRoleContext`. Un viewer ve las listas y tarjetas, pero no puede arrastrar (`useSortable({ disabled })` y sin listeners), ni tiene menús, botones de añadir, fondo, ni archivo. Quien no es propietario ve «Compartido por X» y, si solo lee, «Solo lectura». La seguridad real está en las acciones; esto solo evita botones que fallarían.
+- **`/boards`** añade «Invitaciones» (aceptar o rechazar) y «Compartidos conmigo» (tableros de otros con su rol). Esta última sale de `getSharedBoards`, que usa `boardAccessWhere`. Un aviso en la barra lateral (enlace con contador y punto en los botones de menú) indica las invitaciones pendientes.
+- **`/invite/[token]`** enseña quién invita y con qué rol, y se une con un botón: abrir el enlace no tiene efectos. Sin sesión no revela nada del tablero; un enlace no válido da un mensaje genérico.
+- Quien solo ve el tablero por la visibilidad `Workspace` no ve la lista de miembros. La búsqueda de `/boards` solo afecta a los tableros propios.
+
+### Miembros e invitaciones
+
+`app/actions/boardMembers.ts`, con el panel `MembersPanel` en la barra lateral del tablero (reutiliza `SidePanel` y `PersonCard`, extraída de `FriendsPanel` a `app/components/people/`):
+
+- **Propietario:** busca por email exacto (reutiliza `searchUserByEmail`, con su límite de búsquedas) e invita con un rol; cambia roles; quita miembros o cancela invitaciones; cambia la visibilidad; crea enlaces (1, 7 o 30 días) y los revoca.
+- **Miembro:** ve a los demás y puede salir del tablero.
+- **El invitado responde en `/boards`**, no en el panel: sin acceso todavía no puede abrir el tablero.
+- **Enlaces:** el token en claro solo se muestra al crearlo. Usarlo es idempotente para propietario y miembros (no gasta un uso), nunca baja el rol de un miembro y, si había una invitación pendiente, queda con el rol más amplio de los dos. El último uso es seguro con dos personas a la vez (`FOR NO KEY UPDATE` sobre el enlace). Caducado, revocado, agotado, inexistente o bloqueado dan **el mismo mensaje**, y los intentos están limitados (20 cada 15 minutos).
+- Un bloqueo en cualquier sentido impide invitar. Máximo 50 miembros e invitaciones por tablero (límite blando).
+
+### Tiempo real
+
+Funciona en serverless (Vercel), donde dos peticiones pueden caer en instancias distintas, así que **no hay estado en memoria**:
+
+```mermaid
+flowchart LR
+    A["Acción del servidor<br/>(escritura correcta)"] -->|publishBoardEvent| T[("BoardEvent")]
+    T -->|consulta cada 1,5 s| R["GET /api/boards/:id/events<br/>(SSE, ≤ 50 s)"]
+    R -->|"event: board"| H["useBoardEvents"]
+    H -->|markChanged| S["BoardSync"]
+    S -->|"cuando el usuario está libre"| F["router.refresh()"]
+```
+
+- **`lib/boardEvents.ts`:** `publishBoardEvent` anota qué cambió y quién (nunca lanza: si falla, el cambio ya está hecho) y limpia de vez en cuando lo anterior a una hora. Todas las acciones que modifican un tablero lo llaman; lo que falla o no cambia nada no publica.
+- **La ruta** exige sesión (401) y acceso (404). El cursor sale de `Last-Event-ID`, de `?after=` o del último evento. Envía `ready` con el cursor, un evento `board` por fila nueva y un latido cada 15 s; vuelve a comprobar el acceso cada 10 s y, si se pierde, envía `revoked` y cierra. Termina a los 50 s (`maxDuration = 60`) y el navegador reconecta con `Last-Event-ID`, sin perder ni repetir eventos.
+- **Un evento solo dice que algo cambió**, no los datos: cada cliente los vuelve a pedir con sus propios permisos. Los eventos del propio usuario se ignoran.
+
+**`router.refresh()` en cada evento rompía la experiencia.** La primera versión del hook refrescaba con un retardo de 250 ms, y eso pisaba lo que el usuario hacía: `BoardWithDragDrop` aplicaba cada dato nuevo del servidor con `setBoardData(board)`, de modo que un refresco podía deshacer un arrastre en curso o un cambio optimista cuya acción aún no se había guardado (mover tarjetas, marcarlas, etiquetas: ninguna revalida a propósito). Como la respuesta se calculó antes de ese cambio, la tarjeta volvía a su sitio. Se arregló con **`BoardSync`** (`app/components/boards/boardSync.ts`, sin React para poder probarla con temporizadores simulados):
+
+1. No se pide un refresco mientras hay actividad local (arrastre, acciones sin terminar, animación de salida) ni mientras hay otro en curso.
+2. Los datos del servidor solo se aplican si ninguna actividad empezó o terminó desde que se pidieron; si no, se descartan y se vuelven a pedir al quedar libre.
+3. Los avisos seguidos se agrupan en un solo refresco, y los datos idénticos al estado actual no vuelven a pintarse.
+
+Un cambio remoto que llega durante un arrastre se ve justo después de soltar.
+
+### Cómo encaja
+
+| Quiero cambiar | Archivo |
+| :--- | :--- |
+| Quién puede ver o hacer qué | `lib/ownership.ts` (y la tabla de arriba para las acciones) |
+| Miembros, invitaciones, enlaces, visibilidad | `app/actions/boardMembers.ts`, `lib/boardMembers.ts` |
+| El panel de miembros | `app/components/members/MembersPanel.tsx` |
+| Invitaciones y tableros compartidos de `/boards` | `PendingInvitations.tsx`, `SharedBoardsGrid.tsx`, `lib/sharedBoards.ts` |
+| Qué ve un viewer | `BoardRoleContext.tsx` y los componentes de listas y tarjetas |
+| Qué eventos se publican | `lib/boardEvents.ts` y la llamada a `publishBoardEvent` de cada acción |
+| La conexión en vivo | `app/api/boards/[id]/events/route.ts` y `lib/boardEvents.ts` |
+| Cuándo se aplican los cambios de otros | `boardSync.ts`, `useBoardEvents.ts` y `BoardWithDragDrop.tsx` |
+
+### Problemas que se encontraron al hacerlo
+
+| Problema | Causa | Solución |
+| :--- | :--- | :--- |
+| Un refresco remoto deshacía arrastres y cambios sin guardar | Los datos del servidor se aplicaban siempre | `BoardSync` (arriba) |
+| Un refresco que no avisaba de terminar bloqueaba todos los siguientes | No había reintento al caducar la guarda | `run()` reprograma al caducar a los 15 s |
+| Al cambiar de tablero, el hook usaba el cursor del anterior | El cursor se guardaba una sola vez | Se guarda junto al id del tablero |
+| Una promesa de Prisma dentro de un `setTimeout` no se ejecutaba | Son perezosas: solo corren al esperarlas | Se esperan (en un test) |
+| La ruta de eventos daba 500 en un servidor de desarrollo ya abierto | Su cliente de Prisma se creó antes de `prisma generate` | Reiniciar el servidor tras generar el cliente |
+
 ## Errores corregidos
 
 | Error | Causa | Solución |
@@ -351,7 +676,20 @@ El `README.md` se reescribió entero. El anterior conservaba la plantilla de `cr
 | No se podía borrar la descripción de una tarjeta | Un texto vacío se convertía en `undefined`, que Prisma ignora | Se guarda `null` |
 | Los mensajes de error de acceso salían en verde | El color dependía de que el texto incluyera la palabra «Error» | Siempre en rojo |
 
+En el sistema de etiquetas se encontraron y corrigieron estos errores en la revisión, antes de publicarlo:
+
+| Error | Causa | Solución |
+| :--- | :--- | :--- |
+| El selector se cerraba solo al quitar la etiqueta por la que se filtraba | El selector estaba dentro de la tarjeta o lista, y el filtro la ocultaba | Lo pinta la página (`BoardWithDragDrop` o `BoardTilesProvider`) |
+| Mover el ratón al hacer clic en el selector de una lista podía empezar a arrastrar la lista | Los eventos de React atraviesan los portales y llegaban al elemento arrastrable | El selector detiene `pointerdown` y ya no está dentro de la lista |
+| Al volver atrás no se veían las etiquetas recién puestas | `setCardLabel`, `setListLabel` y `setBoardLabel` no revalidan, y la caché del router guardaba la página anterior | Se envuelven en `trackChange` (`useRefreshOnLeave`) |
+| Un fallo de red mostraba «Failed to fetch» | Se enseñaba el mensaje técnico del error | Mensaje genérico; el detalle queda en la consola |
+| La etiqueta creada desde una tarjeta podía desaparecer de ella | La revalidación de `createLabel` podía llegar después de la asignación optimista | Crear y asignar en la misma transacción (`assignTo`) |
+| Una tarjeta movida a otro tablero conservaría etiquetas que allí no existen | `reorderCard` no tenía en cuenta las etiquetas | Las borra si cambia el tablero |
+
 ## Cómo se comprobó
+
+### Secciones 1 a 6
 
 Se compiló la aplicación en modo producción y se recorrió con un navegador real contra una base de datos temporal. La batería final tiene 67 comprobaciones y todas pasan. Cubre cuenta, tableros, listas, tarjetas, archivado, perfil, carga, errores y límite de intentos.
 
@@ -361,7 +699,37 @@ Algunas situaciones se provocaron a propósito:
 - **30 contraseñas a la vez.** Exactamente 5 llegaron a comprobarse.
 - **Base de datos bloqueada**, para ver los esqueletos, y **una tabla ausente**, para ver la página de error y recuperarse con «Reintentar».
 
-La comprobación de tipos no da errores. ESLint muestra los mismos 5 errores que había antes de empezar. Las pruebas fueron temporales y no están en el repositorio.
+La comprobación de tipos no da errores. ESLint muestra los mismos 5 errores que había antes de empezar. Estas pruebas fueron temporales y no están en el repositorio.
+
+### Secciones 7 a 11
+
+Los 95 tests de Vitest pasan:
+
+| Proyecto | Tests | Algunos casos |
+| :--- | ---: | :--- |
+| `unit` | 23 | Contraste y distancia de cada color, colores antiguos ya no válidos, `"toString"` como color, reglas del filtro |
+| `ui` | 40 | Asignar, error del servidor y de red con vuelta atrás, dos clics rápidos, crear, editar y borrar, filtro con varias etiquetas, datos revalidados, elemento borrado con el selector abierto, cambio de tablero, límite de 50 |
+| `db` | 32 | Permisos entre usuarios, límite y orden con 20 creaciones a la vez, crear y asignar como una sola operación, idempotencia, cascadas, archivar y restaurar, mover tarjetas entre tableros, revalidación |
+
+Para comprobar que los tests de regresión sirven, se quitó a propósito la protección de `pointerdown` del selector y su test falló; después se restauró.
+
+### Sección 12
+
+Los 328 tests de Vitest pasan (`npm run test:all`):
+
+| Proyecto | Tests | Algunos casos |
+| :--- | ---: | :--- |
+| `unit` | 100 | Orden de roles, `BoardSync` (agrupar avisos, esperar a la actividad, un refresco a la vez, datos obsoletos) |
+| `ui` | 98 | Controles que ve cada rol, panel de miembros e invitaciones, aviso de invitaciones, el hook con un `EventSource` falso, datos del servidor que no deben pisar una acción optimista |
+| `db` | 130 | Restricciones de las tablas, matriz de roles contra acciones reales, invitar, aceptar, rechazar, salir, enlaces (caducado, revocado, agotado, dos personas a la vez, límite de intentos), un evento por acción, la ruta SSE y su flujo (reanudar, revocar, latido, cierre) |
+
+Para comprobar que los nuevos tests sirven, se volvió a poner a propósito la aplicación incondicional de los datos del servidor y tres tests de interfaz fallaron; después se restauró.
+
+Además se renderizaron las páginas reales contra la base de datos con usuarios temporales (propietario, miembro, invitado, amigo y desconocido) y se comprobó el flujo SSE a través de Next.js: el evento llega medio segundo después de insertarlo, el miembro expulsado recibe `revoked` y su reconexión recibe un 404. Los arrastres reales no se pueden simular en jsdom y se probaron a mano.
+
+La comprobación de tipos no da errores y ESLint sigue mostrando los mismos 5 errores de antes (`setState` dentro de un efecto, en formularios y `BoardWithDragDrop`).
+
+La comprobación de tipos no da errores y ESLint sigue mostrando los mismos 5 errores de antes, en archivos que no se tocaron. Tras el deploy se revisó todo a mano en la aplicación publicada.
 
 ## Qué hacer al actualizar
 
@@ -375,7 +743,21 @@ npm run dev
 
 Sin la tabla `LoginAttempt` falla cualquier inicio de sesión.
 
-**En producción** no hay que hacer nada especial: `npm run build` aplica la migración y genera el cliente. No hay variables de entorno nuevas y las sesiones abiertas siguen siendo válidas.
+Las etiquetas añaden tres migraciones: `20261217140000_add_labels`, `20261217150000_add_list_labels` y `20261217160000_add_user_labels_and_palette`. La última también cambia los colores de las etiquetas que ya existan. Si `prisma generate` falla con `EPERM`, es que el servidor de desarrollo tiene el motor de Prisma abierto: páralo y repite.
+
+Los tableros colaborativos añaden dos migraciones: `20261222100000_add_board_collaboration` y `20261222120000_add_board_event`. **Reinicia el servidor de desarrollo después de `prisma generate`**: uno que ya estuviera abierto conserva el cliente antiguo y la ruta de eventos falla con un 500.
+
+Para los tests:
+
+```bash
+npm install
+npm test          # no necesita base de datos
+npm run test:db   # usa DATABASE_URL
+```
+
+> `npm run test:db` escribe en la base de datos de `DATABASE_URL`. Crea usuarios `@example.test` y los borra al terminar, pero conviene usar la base de datos local o una de pruebas, nunca la de producción.
+
+**En producción** no hay que hacer nada especial: `npm run build` aplica las migraciones y genera el cliente (los tableros existentes quedan como `Private` y solo de su propietario). No hay variables de entorno nuevas y las sesiones abiertas siguen siendo válidas. Vitest es una dependencia de desarrollo y no forma parte del build.
 
 ## Pendiente
 
@@ -383,6 +765,18 @@ Estos dos errores ya existían y no se han corregido:
 
 1. **Mover una tarjeta a otra lista puede no guardarse.** Se ve en la lista nueva, pero vuelve a la anterior al recargar. `handleDragOver` la cambia de lista en pantalla antes de soltarla, y `handleCardDragEnd` cree que no se ha movido. Está en `BoardWithDragDrop.tsx`.
 2. **Borrar una lista o tarjeta activa deja un hueco en el orden.** Un movimiento posterior puede guardar una posición distinta de la que se ve. Se detectó leyendo `deleteList` y `deleteCard`; no se ha reproducido.
+
+Limitaciones conocidas del sistema de etiquetas:
+
+1. **El filtro no se guarda.** Se pierde al recargar la página; no está en la URL ni en el navegador.
+2. **Con un filtro activo, lo nuevo puede desaparecer de la vista.** Una tarjeta nueva sin etiquetas, o una que se suelta en una lista que no coincide, se oculta al instante. Sigue en el tablero.
+3. **Una recarga completa durante un cambio de etiqueta** puede mostrar la etiqueta sin asignar hasta la siguiente recarga, aunque se haya guardado bien. Marcar una tarjeta como hecha tiene el mismo comportamiento.
+4. **Escape en el formulario de crear o editar** cierra todo el selector en vez de volver a la lista.
+5. **Los chips del filtro no se alcanzan con Tab** desde el buscador; solo funcionan con el ratón.
+6. **`reorderLabels` y `reorderUserLabels` no tienen interfaz todavía.** Las etiquetas aparecen en el orden en que se crearon.
+7. **Reordenar tableros con un filtro activo no tiene test automático**, porque el arrastre no funciona en jsdom. Usa la misma lógica que el tablero.
+
+Lo que queda por hacer en los tableros colaborativos (correo externo, transferir la propiedad, tiempo real en `/boards`, pausar la conexión con la pestaña oculta...) está en [`TODO.md`](TODO.md).
 
 El resto de limitaciones está en el [`README.md`](README.md#limitaciones-conocidas).
 

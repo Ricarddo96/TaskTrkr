@@ -186,22 +186,22 @@ li[data-exiting="true"] {
   .action-menu, .action-menu[data-closing="true"], .action-menu__item { animation: none; }
 }
 
-/* ───────────── Panel de archivados (drawer lateral) ───────────── */
-.archived-panel { pointer-events: none; }
-.archived-panel[data-open="true"] { pointer-events: auto; }
-.archived-panel__backdrop {
+/* ───────────── Paneles laterales (archivados y amigos) ───────────── */
+.side-panel { pointer-events: none; }
+.side-panel[data-open="true"] { pointer-events: auto; }
+.side-panel__backdrop {
   opacity: 0;
   transition: opacity 250ms ease;
 }
-.archived-panel[data-open="true"] .archived-panel__backdrop { opacity: 1; }
-.archived-panel__drawer {
+.side-panel[data-open="true"] .side-panel__backdrop { opacity: 1; }
+.side-panel__drawer {
   transform: translateX(100%);
   transition: transform 350ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.archived-panel[data-open="true"] .archived-panel__drawer { transform: translateX(0); }
+.side-panel[data-open="true"] .side-panel__drawer { transform: translateX(0); }
 
 @media (prefers-reduced-motion: reduce) {
-  .archived-panel__backdrop, .archived-panel__drawer { transition: none; }
+  .side-panel__backdrop, .side-panel__drawer { transition: none; }
 }
 
 /* ───────────── Modal de perfil ───────────── */

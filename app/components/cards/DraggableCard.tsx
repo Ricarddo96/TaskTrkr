@@ -6,7 +6,9 @@ import type { CSSProperties, PointerEvent } from "react";
 import { memo, useState } from "react";
 import { archiveCard, setCardDone } from "@/app/actions/cards";
 import { useBoardActions } from "@/app/components/boards/BoardActionsContext";
+import { useBoardSync } from "@/app/components/boards/BoardSyncContext";
 import AssignedLabels from "@/app/components/labels/AssignedLabels";
+import { useBoardRole } from "@/app/components/boards/BoardRoleContext";
 
 // Evita que pulsar los controles de la card inicie un drag (dnd-kit escucha onPointerDown)
 const stopDrag = (e: PointerEvent) => e.stopPropagation();
@@ -29,6 +31,8 @@ function DraggableCard({
   listId,
 }: DraggableCardProps) {
   const router = useRouter();
+  const { canEdit } = useBoardRole();
+  const sync = useBoardSync();
   const boardActions = useBoardActions();
   const [archiving, setArchiving] = useState(false);
   const [exiting, setExiting] = useState(false);
@@ -37,7 +41,7 @@ function DraggableCard({
     const next = !done;
     boardActions?.setCardDone(id, next); // optimista
     try {
-      const result = await setCardDone(id, next);
+      const result = await sync.track(setCardDone(id, next));
       if (!result.ok) throw new Error(result.error);
     } catch (error) {
       console.error("Error al actualizar la tarjeta", error);
@@ -47,6 +51,9 @@ function DraggableCard({
 
   const handleArchive = async () => {
     setArchiving(true);
+    // Actividad local hasta que acaba la animación: no se aplican datos del servidor antes,
+    // o la tarjeta desaparecería de golpe sin verse la animación
+    const endActivity = sync.begin();
     try {
       const result = await archiveCard(id);
       if (!result.ok) throw new Error(result.error);
@@ -55,10 +62,12 @@ function DraggableCard({
       setTimeout(() => {
         boardActions?.removeCard(id);
         router.refresh();
+        endActivity();
       }, 420);
     } catch (error) {
       console.error("Error al archivar la tarjeta", error);
       setArchiving(false);
+      endActivity();
     }
   };
 
@@ -70,6 +79,7 @@ function DraggableCard({
     isDragging,
   } = useSortable({
     id,
+    disabled: !canEdit,
     data: {
       type: "Card",
       listId: listId,
@@ -95,8 +105,10 @@ function DraggableCard({
       data-card-id={id}
       style={style}
       {...attributes}
-      {...listeners}
-      className="card-enter bg-gray-100/60 dark:bg-gray-700/60 px-3 py-2 rounded shadow-sm hover:shadow-md transition-shadow cursor-pointer active:cursor-grabbing min-w-0"
+      {...(canEdit ? listeners : undefined)}
+      className={`card-enter bg-gray-100/60 dark:bg-gray-700/60 px-3 py-2 rounded shadow-sm hover:shadow-md transition-shadow min-w-0 ${
+        canEdit ? "cursor-pointer active:cursor-grabbing" : ""
+      }`}
       data-exiting={exiting ? "true" : "false"}
     >
       <div className="flex items-start min-w-0">
@@ -105,6 +117,8 @@ function DraggableCard({
           type="button"
           role="checkbox"
           aria-checked={done}
+          aria-disabled={!canEdit}
+          disabled={!canEdit}
           aria-label={done ? "Marcar como pendiente" : "Marcar como hecha"}
           title={done ? "Marcar como pendiente" : "Marcar como hecha"}
           onPointerDown={stopDrag}
@@ -140,16 +154,19 @@ function DraggableCard({
           )}
         </div>
 
-        <div className="ml-2" onClick={(e) => e.stopPropagation()} onPointerDown={stopDrag}>
-          <CardMenu
-            cardId={id}
-            currentTitle={title}
-            currentDescription={description}
-          />
-        </div>
+        {canEdit && (
+          <div className="ml-2" onClick={(e) => e.stopPropagation()} onPointerDown={stopDrag}>
+            <CardMenu
+              cardId={id}
+              currentTitle={title}
+              currentDescription={description}
+            />
+          </div>
+        )}
       </div>
 
       {/* Botón archivar: aparece (deslizándose) solo cuando la card está hecha */}
+      {canEdit && (
       <div className="card-archive-reveal" data-open={done} aria-hidden={!done}>
         <div className="flex justify-end pt-2">
           <button
@@ -171,6 +188,7 @@ function DraggableCard({
           </button>
         </div>
       </div>
+      )}
     </li>
   );
 }

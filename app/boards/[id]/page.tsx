@@ -3,9 +3,18 @@ import { prisma } from "@/lib/prisma";
 import { CARD_ORDER } from "@/lib/cardOrder";
 import { LABEL_ORDER, toLabelData } from "@/lib/labels";
 import { requirePageSession } from "@/lib/authUser";
+import { getBoardAccess } from "@/lib/ownership";
+import { countPendingInvitations, getMembersData } from "@/lib/boardMembers";
+import { BoardSyncProvider } from "@/app/components/boards/BoardSyncContext";
+import BoardEvents from "@/app/components/boards/BoardEvents";
+import { getLatestEventId } from "@/lib/boardEvents";
+import MembersPanel from "@/app/components/members/MembersPanel";
+import { getDisplayName } from "@/app/components/profile/displayName";
+import { BoardRoleProvider } from "@/app/components/boards/BoardRoleContext";
 import AddListButton from "@/app/components/lists/AddListButton";
 import BoardsLayout from "@/app/components/boards/BoardsLayout";
 import { getUserProfile } from "@/lib/profile";
+import { getFriendsData } from "@/lib/friendship";
 import { getBoardBackgrounds, resolveBackground } from "@/lib/boardBackgrounds";
 import BoardWithDragDrop from "@/app/components/boards/BoardWithDragDrop";
 import ArchivedPanel from "@/app/components/boards/ArchivedPanel";
@@ -23,9 +32,19 @@ export default async function BoardDetailPage({
 }) {
   const { id } = await params;
   const { userId } = await requirePageSession();
+  // Propietario, miembro que ya aceptó o amigo del propietario (visibilidad Workspace).
+  // Mismo "no encontrado" si no existe o no tiene acceso: no revela qué ids existen.
+  const access = await getBoardAccess(id, userId);
+  if (!access) notFound();
+  const { role, isMember } = access;
+  const isOwner = role === "owner";
+  const canEdit = role !== "viewer";
+
   const board = await prisma.board.findUnique({
     where: { id },
     include: {
+      // Solo para mostrar «Compartido por»; el email nunca viaja al cliente
+      owner: { select: { name: true, email: true } },
       labels: {
         orderBy: LABEL_ORDER,
         select: { id: true, name: true, color: true },
@@ -47,15 +66,21 @@ export default async function BoardDetailPage({
       },
     },
   });
-  if (!board || board.ownerId !== userId) {
-    // Mismo resultado si no existe o es de otro usuario: no revela qué ids existen
-    notFound();
-  }
+  // Se acaba de comprobar el acceso; solo falta si lo borraron entre las dos consultas
+  if (!board) notFound();
+  const ownerName = getDisplayName(board.owner.name, board.owner.email);
 
-  const [backgrounds, profile, archivedCards, archivedLists] = await Promise.all([
+  const [backgrounds, profile, friends, pendingInvitations, membersData, lastEventId, archivedCards, archivedLists] = await Promise.all([
     getBoardBackgrounds(),
     getUserProfile(userId),
-    prisma.card.findMany({
+    getFriendsData(userId),
+    countPendingInvitations(userId),
+    // Quien solo ve el tablero por la visibilidad Workspace no es miembro: no ve la lista
+    isOwner || isMember ? getMembersData(board.id, isOwner) : null,
+    // Desde aquí se escuchan los cambios en vivo: lo anterior ya está en esta página
+    getLatestEventId(board.id),
+    // Lo archivado solo lo gestionan quienes pueden editar
+    !canEdit ? [] : prisma.card.findMany({
       where: { archived: true, list: { boardId: board.id } },
       orderBy: { archivedAt: "desc" },
       select: {
@@ -65,7 +90,7 @@ export default async function BoardDetailPage({
         list: { select: { title: true, archived: true } },
       },
     }),
-    prisma.list.findMany({
+    !canEdit ? [] : prisma.list.findMany({
       where: { boardId: board.id, archived: true },
       orderBy: { archivedAt: "desc" },
       select: {
@@ -98,6 +123,9 @@ export default async function BoardDetailPage({
   }));
 
   return (
+    <BoardRoleProvider key={board.id} role={role}>
+    <BoardSyncProvider>
+    <BoardEvents boardId={board.id} currentUserId={userId} after={lastEventId} />
     <BoardSearchProvider initialLists={lists}>
     <LabelsProvider key={board.id} initialLabels={labels}>
     <BoardBackgroundProvider key={board.id} boardId={board.id} backgrounds={backgrounds} initial={bg}>
@@ -109,14 +137,35 @@ export default async function BoardDetailPage({
     >
       <BoardBackground />
       <div className="fixed top-17 left-0 right-0 h-30 bg-linear-to-b from-gray-600/30 dark:from-black/30 to-transparent pointer-events-none z-5"></div>
-      <BoardsLayout profile={profile} search={<CardSearch />} sidebar={<BackgroundPicker />} contentClassName="">
+      <BoardsLayout profile={profile} friends={friends} pendingInvitations={pendingInvitations} search={<CardSearch />} sidebar={
+          <>
+            {membersData && (
+              <MembersPanel boardId={board.id} currentUserId={userId} isOwner={isOwner} data={membersData} />
+            )}
+            {canEdit && <BackgroundPicker />}
+          </>
+        } contentClassName="">
       <div className="container mx-auto px-6 py-23 relative z-10">
         <div className="flex flex-col gap-4 mb-6 md:flex-row md:items-center md:justify-between">
-          <h1 className="text-2xl md:text-3xl font-semibold text-white">{board.title}</h1>
-          <div className="flex flex-wrap items-center gap-3">
-            <ArchivedPanel cards={archivedCards} lists={archivedLists} />
-            <AddListButton boardId={board.id} />
+          <div className="min-w-0">
+            <h1 className="text-2xl md:text-3xl font-semibold text-white">{board.title}</h1>
+            {role !== "owner" && (
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-white/80">
+                Compartido por {ownerName}
+                {role === "viewer" && (
+                  <span className="rounded-full bg-white/15 px-2 py-0.5 text-xs font-medium text-white">
+                    Solo lectura
+                  </span>
+                )}
+              </p>
+            )}
           </div>
+          {canEdit && (
+            <div className="flex flex-wrap items-center gap-3">
+              <ArchivedPanel cards={archivedCards} lists={archivedLists} />
+              <AddListButton boardId={board.id} />
+            </div>
+          )}
         </div>
         <BoardWithDragDrop board={{ id: board.id, title: board.title, lists }} />
       </div>
@@ -125,5 +174,7 @@ export default async function BoardDetailPage({
     </BoardBackgroundProvider>
     </LabelsProvider>
     </BoardSearchProvider>
+    </BoardSyncProvider>
+    </BoardRoleProvider>
   );
 }

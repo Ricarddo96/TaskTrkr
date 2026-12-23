@@ -19,6 +19,8 @@ export const signInAs = (userId: string) => {
 };
 
 export const authModule = {
+  getSession: async () =>
+    session.userId ? { userId: session.userId, email: "test@example.test" } : null,
   requireSession: async () => {
     if (!session.userId) throw new ActionError("Tu sesión ha caducado, vuelve a iniciar sesión");
     return { userId: session.userId, email: "test@example.test" };

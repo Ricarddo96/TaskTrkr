@@ -9,7 +9,7 @@ import {
   requireLabelColor,
   type LabelData,
 } from "@/lib/labels";
-import { requireOwnedBoard, requireOwnedUserLabel } from "@/lib/ownership";
+import { requireBoardAccess, requireOwnedUserLabel } from "@/lib/ownership";
 import { prisma } from "@/lib/prisma";
 
 /*
@@ -31,7 +31,8 @@ export async function createUserLabel(
     const cleanName = normalizeLabelName(name);
     const cleanColor = requireLabelColor(color);
     const { userId } = await requireSession();
-    const board = boardId === undefined ? null : await requireOwnedBoard(boardId);
+    // Viewer basta: la etiqueta es del usuario y no cambia nada del tablero
+    const board = boardId === undefined ? null : (await requireBoardAccess(boardId, "viewer")).board;
 
     const label = await prisma.$transaction(async (tx) => {
       // Dos creaciones a la vez podrían saltarse el límite o repetir `order`
@@ -128,9 +129,10 @@ export async function setBoardLabel(
 ): Promise<ActionResult> {
   return runAction("Error al actualizar las etiquetas del tablero", async () => {
     if (typeof assigned !== "boolean") throw new ActionError("Datos inválidos");
-    // Ambos comprueban que son del usuario de la sesión, así que son del mismo usuario
-    const [board, label] = await Promise.all([
-      requireOwnedBoard(boardId),
+    // La etiqueta es del usuario; del tablero basta con poder verlo (es una clasificación
+    // personal que no cambia nada del tablero)
+    const [{ board }, label] = await Promise.all([
+      requireBoardAccess(boardId, "viewer"),
       requireOwnedUserLabel(labelId),
     ]);
 

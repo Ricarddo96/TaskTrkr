@@ -4,6 +4,7 @@ import { logout } from "@/app/actions/auth";
 import Link from "next/link";
 import Image from "next/image";
 import { useSidebarOptional } from "@/app/contexts/SidebarContext";
+import MenuDot from "./MenuDot";
 
 async function handleLogout() {
   try {
@@ -16,7 +17,14 @@ async function handleLogout() {
   }
 }
 
-export default function Navbar({ search }: { search?: React.ReactNode } = {}) {
+export default function Navbar({
+  search,
+  hasNotices = false,
+}: {
+  search?: React.ReactNode;
+  /** Hay solicitudes de amistad o invitaciones a tableros sin responder */
+  hasNotices?: boolean;
+} = {}) {
   const sidebar = useSidebarOptional();
 
   return (
@@ -26,9 +34,10 @@ export default function Navbar({ search }: { search?: React.ReactNode } = {}) {
           {sidebar && (
             <button
               onClick={sidebar.toggleSidebar}
-              className="md:hidden flex items-center justify-center w-11 h-11 -ml-1 rounded-full hover:bg-white/10 active:scale-95 text-white transition-all duration-150"
-              aria-label={sidebar.isCollapsed ? "Abrir panel lateral" : "Cerrar panel lateral"}
+              className="relative md:hidden flex items-center justify-center w-11 h-11 -ml-1 rounded-full hover:bg-white/10 active:scale-95 text-white transition-all duration-150"
+              aria-label={`${sidebar.isCollapsed ? "Abrir" : "Cerrar"} panel lateral${hasNotices ? " (avisos pendientes)" : ""}`}
             >
+              {hasNotices && <MenuDot />}
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 28 28">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 7h18M5 14h18M5 21h18" />
               </svg>

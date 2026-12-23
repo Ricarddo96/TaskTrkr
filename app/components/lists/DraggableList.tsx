@@ -3,6 +3,7 @@ import ListMenu from "./ListMenu";
 import { useSortable } from "@dnd-kit/sortable";
 import type { CSSProperties } from "react";
 import AssignedLabels from "@/app/components/labels/AssignedLabels";
+import { useBoardRole } from "@/app/components/boards/BoardRoleContext";
 
 interface DraggableListProps {
   id: string;
@@ -18,9 +19,11 @@ interface DraggableListProps {
 }
 
 export default function DraggableList(list: DraggableListProps) {
+  const { canEdit } = useBoardRole();
   const { attributes, listeners, setNodeRef, transform, isDragging } =
     useSortable({
       id: list.id,
+      disabled: !canEdit,
       data: {
         type: "List",
         listId: list.id,
@@ -54,8 +57,10 @@ export default function DraggableList(list: DraggableListProps) {
       data-dragging={isDragging ? "true" : "false"}
     >
       <div
-        className="flex justify-between items-center p-4 pb-3 border-b border-gray-200 dark:border-white/10 cursor-grab active:cursor-grabbing select-none"
-        {...listeners}
+        className={`flex justify-between items-center p-4 pb-3 border-b border-gray-200 dark:border-white/10 select-none ${
+          canEdit ? "cursor-grab active:cursor-grabbing" : ""
+        }`}
+        {...(canEdit ? listeners : undefined)}
       >
         <div className="flex-1 min-w-0 pr-2">
           <AssignedLabels labelIds={list.labelIds} className="mb-1.5" />
@@ -63,13 +68,15 @@ export default function DraggableList(list: DraggableListProps) {
             {list.title}
           </h3>
         </div>
-        <div
-          onClick={(e) => {
-            e.stopPropagation();
-          }}
-        >
-          <ListMenu listId={list.id} listTitle={list.title} />
-        </div>
+        {canEdit && (
+          <div
+            onClick={(e) => {
+              e.stopPropagation();
+            }}
+          >
+            <ListMenu listId={list.id} listTitle={list.title} />
+          </div>
+        )}
       </div>
       <DroppableList
         key={list.id}

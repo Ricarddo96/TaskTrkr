@@ -6,6 +6,7 @@ import {
 } from "@dnd-kit/sortable";
 import DraggableCard from "@/app/components/cards/DraggableCard";
 import AddCardButton from "@/app/components/cards/AddCardButton";
+import { useBoardRole } from "@/app/components/boards/BoardRoleContext";
 
 interface DroppableListProps {
   listId: string;
@@ -19,6 +20,7 @@ interface DroppableListProps {
 }
 
 export default function DroppableList({ listId, cards }: DroppableListProps) {
+  const { canEdit } = useBoardRole();
   const { setNodeRef } = useDroppable({
     id: `cards-${listId}`,
     data: {
@@ -55,7 +57,7 @@ export default function DroppableList({ listId, cards }: DroppableListProps) {
       </div>
 
       <div className="px-4 pt-2 pb-3">
-        <AddCardButton listId={listId} />
+        {canEdit && <AddCardButton listId={listId} />}
       </div>
     </div>
   );

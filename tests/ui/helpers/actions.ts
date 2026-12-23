@@ -34,10 +34,12 @@ function stubModule(names: string[]) {
 }
 
 export const stubs = {
+  friendship: stubModule(["searchUserByEmail", "sendFriendRequest", "acceptFriendRequest", "rejectFriendRequest", "cancelFriendRequest", "removeFriend", "blockUser", "unblockUser"]),
   labels: stubModule(["createLabel", "updateLabel", "deleteLabel", "reorderLabels", "setCardLabel", "setListLabel"]),
   userLabels: stubModule(["createUserLabel", "updateUserLabel", "deleteUserLabel", "reorderUserLabels", "setBoardLabel"]),
   cards: stubModule(["createCard", "updateCard", "deleteCard", "reorderCard", "setCardDone", "archiveCard", "restoreCard", "deleteArchivedCard"]),
   lists: stubModule(["createList", "updateList", "deleteList", "reorderList", "archiveList", "restoreList", "deleteArchivedList"]),
+  boardMembers: stubModule(["inviteMember", "changeMemberRole", "removeMember", "setBoardVisibility", "createInviteLink", "revokeInviteLink", "acceptInvitation", "declineInvitation", "leaveBoard", "acceptInviteLink"]),
   boards: stubModule(["createBoard", "updateBoard", "updateBoardBackground", "deleteBoard", "reorderBoards"]),
 };
 

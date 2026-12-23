@@ -4,14 +4,18 @@ import { useSidebar } from "../contexts/SidebarContext";
 import Avatar from "./profile/Avatar";
 import ThemeToggle from "./theme/ThemeToggle";
 import { getDisplayName, getInitials } from "./profile/displayName";
+import MenuDot from "./MenuDot";
 import ProfileModal from "./profile/ProfileModal";
 import type { UserProfile } from "@/lib/profile";
 
 export default function Sidebar({
   profile,
+  hasNotices = false,
   children,
 }: {
   profile: UserProfile;
+  /** Hay solicitudes de amistad o invitaciones a tableros sin responder */
+  hasNotices?: boolean;
   /** Opciones propias de la página */
   children?: ReactNode;
 }) {
@@ -29,8 +33,9 @@ export default function Sidebar({
       <button
         onClick={toggleSidebar}
         className="fixed left-4 top-21 z-40 hidden md:flex items-center justify-center w-9 h-9 rounded-full hover:bg-gray-600/20 border active:scale-97 border-none text-white transition-all duration-150"
-        aria-label={isCollapsed ? "Abrir panel lateral" : "Cerrar panel lateral"}
+        aria-label={`${isCollapsed ? "Abrir" : "Cerrar"} panel lateral${hasNotices ? " (avisos pendientes)" : ""}`}
       >
+        {hasNotices && <MenuDot />}
         <svg
           className="w-6 h-6"
           fill="none"
